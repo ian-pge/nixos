@@ -97,15 +97,17 @@ ShellRoot {
       }
     }
     function test_search_discards_previous_account_and_query_results() {
+      beeperData.accounts = beeperData.accounts.concat([{accountID: "fb", network: "Facebook"}]);
       open(); search("Alice");
-      keyClick(Qt.Key_Escape); keyClick(Qt.Key_J); keyClick(Qt.Key_Return);
+      keyClick(Qt.Key_Escape); keyClick(Qt.Key_K); keyClick(Qt.Key_Return);
       input.text = "@bob";
       beeperData.respond("contacts", {items: [{id: "wrong", fullName: "Alice"}]});
       compare(dialog.contacts.length, 0);
       tryVerify(() => pending("contacts").length > 0);
-      compare(pending("contacts")[0].params, {accountID: "tg", query: "@bob"});
+      compare(pending("contacts")[0].params, {accountID: "fb", query: "@bob"});
       beeperData.respond("contacts", {items: [{id: "bob", fullName: "Bob"}]});
       keyClick(Qt.Key_Return);
+      compare(pending("startChat")[0].params.accountID, "fb");
       compare(pending("startChat")[0].params.user.id, "bob");
     }
     function test_blocked_contact_and_api_error_do_not_change_chat() {

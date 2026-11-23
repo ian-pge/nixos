@@ -45,6 +45,8 @@ function networkBadge(network) {
   if (key.startsWith("whatsapp")) return {key: "whatsapp", name: "WhatsApp", glyph: "\uf232", logo: true};
   if (key.startsWith("telegram")) return {key: "telegram", name: "Telegram", glyph: "\ue217", logo: true};
   if (key.startsWith("instagram")) return {key: "instagram", name: "Instagram", glyph: "\uf16d", logo: true};
+  if (/^(?:local|bridge)?(?:facebook(?:\/?messenger|go)?|messenger)$/.test(key))
+    return {key: "messenger", name: "Messenger", glyph: "\u{f020e}", logo: true};
   if (key === "sms" || key === "sms/rcs" || key === "rcs" || key === "androidsms" || key.startsWith("googlemessages"))
     return {key: "sms", name: "SMS", glyph: "", iconName: "message-circle", logo: true};
   if (key === "signal") return {key: "signal", name: "Signal", glyph: "S", logo: false};

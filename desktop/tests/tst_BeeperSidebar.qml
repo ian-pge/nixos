@@ -240,8 +240,8 @@ ShellRoot {
         sidebar.currentNetwork = format.networkBadge("all"); wait(180);
         // Exercise the real Tab / Shift+Tab sequence, including glyph-to-SVG
         // and SVG-to-glyph transitions and wrapping at both ends.
-        for (const key of ["telegram", "whatsapp", "instagram", "sms", "all",
-          "sms", "instagram", "whatsapp", "telegram", "all"]) {
+        for (const key of ["telegram", "whatsapp", "instagram", "sms", "messenger", "all",
+          "messenger", "sms", "instagram", "whatsapp", "telegram", "all"]) {
           const previous = sidebar.currentNetwork;
           sidebar.currentNetwork = format.networkBadge(key);
           compare(icon.displayedNetwork.key, key); verify(icon.running); compare(sidebar.networkProgress, 0);

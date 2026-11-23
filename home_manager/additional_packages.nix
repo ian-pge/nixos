@@ -46,7 +46,6 @@
     # gyroflow
     wget
     pika-backup
-    inkscape
     unrar
     mutagen
     antigravity-ide

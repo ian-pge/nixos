@@ -626,8 +626,10 @@ ceux déjà actifs lors du passage en Ne pas déranger.
 Le raccourci Échap du compositeur n'est consommé que si une carte est présente.
 Son bail expire après un crash du shell. Dans le sous-mode Voxtype, fermer une
 notification ne doit pas annuler la dictée ni quitter ce sous-mode.
-Le clic droit de la cloche bascule uniquement le clavier intégré ; son état
-vit dans Hyprland, indépendamment de la cloche et de l'état Ne pas déranger.
+Le clic droit de la cloche bascule uniquement le clavier intégré. Hyprland
+enregistre l’identifiant du démarrage lors de la désactivation et le vérifie à
+chaque chargement de sa configuration. Le clavier reste désactivé après un
+rebuild ou une reconnexion. Un autre clic droit ou un redémarrage du PC le réactive.
 
 ## Intégrations système
 

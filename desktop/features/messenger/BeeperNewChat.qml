@@ -102,63 +102,77 @@ Rectangle {
   Timer { id: searchTimer; interval: 300; onTriggered: root.search() }
   MouseArea { anchors.fill: parent; onClicked: root.closeRequested() }
   FocusScope {
+    objectName: "beeperNewChatSurface"
     anchors.centerIn: parent
-    width: Math.min(560, parent.width - 40)
-    height: Math.min(parent.height - 40, content.implicitHeight + 36)
-    Rectangle { anchors.fill: parent; radius: 18; color: Theme.surface; MouseArea { anchors.fill: parent } }
+    width: Math.min(340, parent.width - 40)
+    height: Math.min(parent.height - 40, content.implicitHeight + 32)
+    Rectangle { anchors.fill: parent; radius: 16; color: Theme.surface; MouseArea { anchors.fill: parent } }
     Keys.onEscapePressed: event => { root.handleEscape(); event.accepted = true; }
     ColumnLayout {
       id: content
-      anchors { fill: parent; margins: 18 }
+      anchors { fill: parent; margins: 16 }
       spacing: 12
       RowLayout {
         Layout.fillWidth: true
-        Text {
-          Layout.fillWidth: true; text: "New conversation"; color: Theme.foreground
-          font { family: "Ubuntu Nerd Font"; pixelSize: Theme.beeperFont.title; weight: Font.Medium }
+        spacing: 8
+        BeeperButton {
+          objectName: "beeperNewChatNetworkBack"
+          visible: !root.choosingNetwork; enabled: !root.starting
+          implicitWidth: 28; implicitHeight: 32; padding: 5
+          iconName: "arrow-left"; iconSize: 16
+          Accessible.name: "Change network"
+          onClicked: root.backToNetworks()
         }
-        BeeperButton { id: closeButton; iconName: "x"; Accessible.name: "Close"; onClicked: root.closeRequested() }
+        Item {
+          visible: !root.choosingNetwork
+          Layout.preferredWidth: 26; Layout.preferredHeight: 26
+          BeeperNetworkBadge {
+            x: 0; y: 0; width: parent.width; height: parent.height
+            network: root.network; showsName: false
+          }
+        }
+        Text {
+          Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
+          text: root.choosingNetwork ? "New conversation" : Format.networkBadge(root.network).name
+          color: root.choosingNetwork ? Theme.foreground : root.networkAccent
+          font { family: "Ubuntu Nerd Font"; pixelSize: Theme.beeperFont.label; weight: Font.Medium }
+        }
+        BeeperButton {
+          id: closeButton
+          implicitWidth: 28; implicitHeight: 32; padding: 5
+          iconName: "x"; iconSize: 16; Accessible.name: "Close"
+          onClicked: root.closeRequested()
+        }
       }
       BeeperAccountPicker {
         id: accountPicker; objectName: "beeperNewChatAccount"
         visible: root.choosingNetwork
-        Layout.fillWidth: true; Layout.preferredHeight: Math.min(contentHeight, Math.max(64, root.height - 160))
+        Layout.fillWidth: true; Layout.preferredHeight: Math.min(contentHeight, Math.max(50, root.height - 120))
         model: root.accounts
         enabled: !root.starting && root.accounts.length > 0
         Accessible.name: "Messaging network"
         onActivated: root.chooseNetwork()
       }
-      BeeperButton {
-        objectName: "beeperNewChatNetworkBack"
-        implicitHeight: 52
-        Layout.fillWidth: true; visible: !root.choosingNetwork; enabled: !root.starting
-        accent: root.networkAccent; prominent: true
-        Accessible.name: "Change network"
-        onClicked: root.backToNetworks()
-        contentItem: RowLayout {
-          spacing: 12
-          Icon { name: "arrow-left"; size: 18; color: root.networkAccent }
-          BeeperNetworkBadge {
-            network: root.network; showsName: false
-            Layout.preferredWidth: 32; Layout.preferredHeight: 32
-          }
-          Text {
-            Layout.fillWidth: true; text: Format.networkBadge(root.network).name
-            color: root.networkAccent; textFormat: Text.PlainText; elide: Text.ElideRight
-            font { family: "Ubuntu Nerd Font"; pixelSize: Theme.beeperFont.label }
-          }
-        }
-      }
       TextField {
         id: contactInput; objectName: "beeperNewChatInput"
         visible: !root.choosingNetwork
-        Layout.fillWidth: true; implicitHeight: 46
+        Layout.fillWidth: true; implicitHeight: 44
+        leftPadding: 36; rightPadding: 12
         enabled: !root.choosingNetwork && !root.starting && !!root.accountID
-        placeholderText: "Name, +33612345678, @username or email"
+        placeholderText: ["whatsapp", "sms"].includes(Format.networkBadge(root.network).key)
+          ? "Name or +33…" : "Name or @username"
         Accessible.name: "Contact or new recipient"
         color: Theme.foreground; placeholderTextColor: Theme.inactive; selectByMouse: true
         font { family: "Ubuntu Nerd Font"; pixelSize: Theme.beeperFont.secondary }
-        background: Rectangle { radius: 8; color: Theme.surfaceRaised }
+        background: Rectangle {
+          radius: 10; color: Qt.alpha(Theme.surfaceRaised, 0.55)
+          border.width: 1
+          border.color: contactInput.activeFocus ? Qt.alpha(root.networkAccent, 0.45) : "transparent"
+          Icon {
+            anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
+            name: "search"; size: 16; color: contactInput.activeFocus ? root.networkAccent : Theme.inactive
+          }
+        }
         Keys.onPressed: event => {
           if (inputMethodComposing) return;
           if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
@@ -171,20 +185,19 @@ Rectangle {
         }
       }
       Text {
-        visible: !root.choosingNetwork || !root.accounts.length
+        visible: !root.accounts.length
         Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.secondary
-        text: !root.accounts.length ? "No messaging account available."
-          : "Use a number with its country code or @username to find someone you have never messaged. Availability depends on the network."
+        text: "No messaging account available."
         font { family: "Ubuntu Nerd Font"; pixelSize: Theme.beeperFont.caption }
       }
       Text {
-        Layout.fillWidth: true; visible: !root.choosingNetwork && (root.searching || root.starting || !!root.query && !root.contacts.length)
+        Layout.fillWidth: true; visible: !root.choosingNetwork && (root.searching || root.starting || !!root.query && !root.contacts.length && !root.directUser && !root.errorText)
         text: root.starting ? "Opening conversation…" : root.searching ? "Searching…" : "No contacts found."
         color: Theme.secondary; font.pixelSize: Theme.beeperFont.secondary
       }
       ListView {
         id: contactList; objectName: "beeperNewChatContacts"
-        visible: !root.choosingNetwork
+        visible: !root.choosingNetwork && root.contacts.length > 0
         Layout.fillWidth: true; Layout.preferredHeight: Math.min(contentHeight, 230)
         Layout.minimumHeight: 0
         model: root.contacts; clip: true; spacing: 4; enabled: !root.starting
@@ -219,7 +232,7 @@ Rectangle {
       BeeperButton {
         objectName: "beeperNewChatDirect"
         Layout.fillWidth: true; visible: !root.choosingNetwork && !!root.directUser; enabled: !root.starting && !!root.accountID
-        text: "Open conversation with " + root.query; prominent: true
+        text: "Open conversation"; prominent: true; accent: root.networkAccent
         onClicked: root.start(root.directUser)
       }
       Text {

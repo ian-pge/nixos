@@ -297,10 +297,7 @@ PanelWindow {
           interactive: true
           onLeftClicked: services.notifications.toggleDoNotDisturb(window.monitorName)
           onRightClicked: Quickshell.execDetached([
-            "hyprctl", "eval",
-            "local disabled = not quickshell_internal_keyboard_disabled; "
-              + "hl.device({name = 'at-translated-set-2-keyboard', enabled = not disabled}); "
-              + "quickshell_internal_keyboard_disabled = disabled"
+            "hyprctl", "eval", "quickshell_toggle_internal_keyboard()"
           ])
         }
       }

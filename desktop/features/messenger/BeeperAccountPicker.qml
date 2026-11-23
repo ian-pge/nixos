@@ -9,7 +9,7 @@ ListView {
   id: control
   implicitHeight: Math.min(contentHeight, 360)
   clip: true
-  spacing: 8
+  spacing: 4
   boundsBehavior: Flickable.StopAtBounds
   keyNavigationEnabled: false
   signal activated(int index)
@@ -34,22 +34,25 @@ ListView {
     required property int index
     readonly property var network: Format.networkBadge(modelData.network)
     objectName: "beeperNetworkOption"
-    width: control.width; height: 64
+    width: control.width; height: 50
     focusPolicy: Qt.NoFocus
     accent: Theme.beeperNetworkColors[network.key] || Theme.secondary
     prominent: index === control.currentIndex
     Accessible.name: network.name
     onClicked: { control.currentIndex = index; control.activated(index); }
     contentItem: RowLayout {
-      spacing: 14
-      BeeperNetworkBadge {
-        network: option.modelData.network; showsName: false
-        Layout.preferredWidth: 40; Layout.preferredHeight: 40
+      spacing: 12
+      Item {
+        Layout.preferredWidth: 30; Layout.preferredHeight: 30
+        BeeperNetworkBadge {
+          x: 0; y: 0; width: parent.width; height: parent.height
+          network: option.modelData.network; showsName: false
+        }
       }
       Text {
         Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
         text: option.network.name; color: option.accent
-        font { family: "Ubuntu Nerd Font"; pixelSize: Theme.beeperFont.label; weight: Font.Medium }
+        font { family: "Ubuntu Nerd Font"; pixelSize: Theme.beeperFont.control; weight: Font.Medium }
       }
     }
   }

@@ -22,6 +22,7 @@ in {
 
     extraConfig =
       builtins.readFile ./workspace-policy.lua
+      + builtins.readFile ./internal-keyboard.lua
       + ''
         local keyboard_cheatsheet_shown = false
 

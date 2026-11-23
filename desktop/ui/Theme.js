@@ -82,7 +82,7 @@ var beeperSenderColors = [
 var beeperNetworkColors = {
   // Catppuccin Macchiato: Mauve, Green, Sapphire, Blue, Pink and Teal.
   all: sideSystem, whatsapp: "#a6da95", telegram: sideApplications,
-  signal: sideBluetooth, instagram: pink, sms: sideDate
+  signal: sideBluetooth, instagram: pink, sms: sideDate, messenger: "#8aadf4"
 };
 // File families keep their identity independently of the conversation network.
 var beeperAttachmentColors = {

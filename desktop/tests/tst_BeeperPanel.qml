@@ -326,7 +326,9 @@ ShellRoot {
       try {
         beeperData.replaceChats(chats.concat([
           {id: "instagram-test", title: "Instagram contact", network: "Instagram"},
-          {id: "sms-test", title: "SMS contact", network: "Google Messages"}
+          {id: "sms-test", title: "SMS contact", network: "Google Messages"},
+          {id: "messenger-test", title: "Messenger contact", network: "Facebook/Messenger", unreadCount: 2},
+          {id: "facebook-test", title: "Facebook contact", network: "Facebook"}
         ]));
         compare(panel.networkFilter, "all");
         compare(panel.currentNetwork.name, "All");
@@ -336,7 +338,8 @@ ShellRoot {
           {key: "telegram", chat: "design", count: 1, glyph: "\ue217"},
           {key: "whatsapp", chat: "lea", count: 2, glyph: "\uf232"},
           {key: "instagram", chat: "instagram-test", count: 1, glyph: "\uf16d"},
-          {key: "sms", chat: "sms-test", count: 1, glyph: "", iconName: "message-circle"}
+          {key: "sms", chat: "sms-test", count: 1, glyph: "", iconName: "message-circle"},
+          {key: "messenger", chat: "messenger-test", count: 2, glyph: "\u{f020e}"}
         ];
         for (const network of networks) {
           keyClick(Qt.Key_Tab);
@@ -348,10 +351,13 @@ ShellRoot {
           compare(child("beeperComposerMicrophone").color, child("beeperNetworkFilter").accent);
           compare(child("beeperComposerSendIcon").color, child("beeperNetworkFilter").accent);
         }
+        compare(panel.currentNetwork.name, "Messenger");
+        compare(beeperData.unreadConversationCount("messenger"), 1);
+        compare(child("beeperNetworkFilter").accent.toString(), "#8aadf4");
         keyClick(Qt.Key_Tab);
         compare(panel.networkFilter, "all");
         verify(panel.filteredChats.some(chat => chat.network === "Signal"));
-        for (const key of ["sms", "instagram", "whatsapp", "telegram", "all"]) {
+        for (const key of ["messenger", "sms", "instagram", "whatsapp", "telegram", "all"]) {
           keyClick(Qt.Key_Tab, Qt.ShiftModifier);
           compare(panel.networkFilter, key);
         }

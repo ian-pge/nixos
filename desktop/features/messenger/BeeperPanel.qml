@@ -301,7 +301,7 @@ FocusScope {
   }
   function cycleNetwork(direction) {
     if (forwardSource) return;
-    const filters = ["all", "telegram", "whatsapp", "instagram", "sms"];
+    const filters = ["all", "telegram", "whatsapp", "instagram", "sms", "messenger"];
     closeChatSearch();
     const index = Math.max(0, filters.indexOf(networkFilter));
     beeperData.networkFilter = filters[(index + direction + filters.length) % filters.length];

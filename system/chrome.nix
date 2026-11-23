@@ -1,6 +1,7 @@
 {
   programs.google-chrome = {
     enable = true;
+    commandLineArgs = ["--use-angle=vulkan"];
     extensions = [
       "gfbliohnnapiefjpjlpjnehglfpaknnc" # Surfingkeys
       "gighmmpiobklfepjocnamgkkbiglidom" # AdBlock
