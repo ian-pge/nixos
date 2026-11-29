@@ -18,7 +18,7 @@
   batteryRelayReceiver = pkgs.callPackage ./battery-relay.nix {};
   quickshellDesktop = pkgs.callPackage ./quickshell/desktop.nix {
     inherit quickshellBeeper quickshellAssistant quickshellMath quickshellSystemStats quickshellWeather quickshellVoiceSpectrum batteryRelayReceiver;
-    inherit (llmAgents) claude-code codex;
+    inherit (llmAgents) claude-code codex antigravity-cli;
   };
 in
   {

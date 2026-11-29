@@ -56,7 +56,7 @@
     krabby
     inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.codex
     inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.claude-code
-    inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.gemini-cli
+    inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.antigravity-cli
     runpodctl
     inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.opencode
     chezmoi

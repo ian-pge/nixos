@@ -2,7 +2,7 @@ import Quickshell
 import QtQuick
 import QtTest
 
-// Only the fake CLIs in fixtures/ are started: no request reaches Anthropic or OpenAI.
+// Only the fake CLIs in fixtures/ are started: no request reaches Anthropic, OpenAI or Google.
 ShellRoot {
   id: root
   property var usage: null
@@ -35,9 +35,10 @@ ShellRoot {
       verify(usage !== null);
       modes("ok", "ok");
     }
-    function modes(claude, codex) {
+    function modes(claude, codex, gemini = "ok") {
       usage.claudeCommand = [root.fixtures + "fake-claude-usage", claude];
       usage.codexCommand = [root.fixtures + "fake-codex-usage", codex];
+      usage.geminiCommand = [root.fixtures + "fake-antigravity-usage", gemini];
     }
     function refreshAndWait() {
       usage.refresh(true);
@@ -63,6 +64,14 @@ ShellRoot {
       compare(usage.codex.snapshot.notes[0].text, "1 crédit de réinitialisation");
       compare(usage.codex.snapshot.resetCredits, 1);
       compare(usage.claude.snapshot.resetCredits, null);
+      compare(usage.gemini.run, runs + 1);
+      compare(usage.gemini.error, "");
+      // Only the Gemini group, five-hour first, identified by bucket id.
+      compare(labels(usage.gemini), ["Session en cours 25", "Semaine 60"]);
+      compare(usage.gemini.snapshot.limits.map(row => row.window), ["five_hour", "seven_day"]);
+      verify(usage.gemini.snapshot.limits[0].resetsAt > Date.now());
+      verify(!usage.gemini.snapshot.blocked);
+      compare(usage.gemini.snapshot.resetCredits, undefined, "Gemini has no reset balance");
       verify(usage.updatedAt > 0);
       // Reopening within a minute reuses the answer; R still forces a read.
       usage.active = false; usage.active = true;
@@ -265,12 +274,35 @@ ShellRoot {
       compare(usage.codex.snapshot.notes[0].text, "Limite atteinte");
       verify(usage.codex.snapshot.notes[0].alert);
     }
+    function test_gemini_limit_reached_is_blocked() {
+      modes("ok", "ok", "reached");
+      refreshAndWait();
+      verify(usage.gemini.snapshot.blocked);
+      verify(usage.gemini.snapshot.limits[0].reached);
+      compare(usage.gemini.snapshot.limits[0].percent, 100);
+    }
+    function test_gemini_failures_keep_previous_limits() {
+      refreshAndWait();
+      const updatedAt = usage.gemini.updatedAt;
+      modes("ok", "ok", "refused");
+      refreshAndWait();
+      compare(usage.gemini.error, "Antigravity a refusé la lecture");
+      compare(usage.gemini.updatedAt, updatedAt);
+      compare(labels(usage.gemini).length, 2, "The last good reading stays visible");
+      // An API-key sign-in has no account quota: the CLI exits without a record.
+      modes("ok", "ok", "api-key");
+      refreshAndWait();
+      compare(usage.gemini.error, "Gemini s’est arrêté sans répondre");
+      compare(usage.claude.error, ""); compare(usage.codex.error, "");
+    }
     function test_missing_or_silent_cli_is_reported() {
       usage.claudeCommand = [root.fixtures + "missing-claude-usage"];
       usage.codexCommand = [root.fixtures + "fake-claude-usage", "exit"];
+      usage.geminiCommand = [root.fixtures + "missing-antigravity-usage"];
       usage.refresh(true);
       tryCompare(usage, "loading", false, 10000);
       compare(usage.claude.error, "Claude introuvable");
+      compare(usage.gemini.error, "Gemini introuvable");
       compare(usage.codex.error, "Codex s’est arrêté sans répondre");
     }
     function test_unanswered_cli_times_out_and_is_stopped() {
@@ -278,15 +310,17 @@ ShellRoot {
       usage.claude.killDelay = 200;
       usage.claudeCommand = [root.fixtures + "fake-claude-usage", "stubborn"];
       usage.codexCommand = [root.fixtures + "fake-codex-usage", "hang"];
+      usage.geminiCommand = [root.fixtures + "fake-antigravity-usage", "hang"];
       usage.refresh(true);
       tryCompare(usage.claude, "error", "Délai dépassé", 3000);
       compare(usage.codex.error, "Délai dépassé");
+      compare(usage.gemini.error, "Délai dépassé");
       // SIGTERM ends the hung server; the CLI ignoring it is killed.
       tryCompare(usage, "loading", false, 3000);
       modes("ok", "ok");
       usage.timeout = 5000;
       refreshAndWait();
-      compare(usage.claude.error, ""); compare(usage.codex.error, "");
+      compare(usage.claude.error, ""); compare(usage.codex.error, ""); compare(usage.gemini.error, "");
     }
   }
 }

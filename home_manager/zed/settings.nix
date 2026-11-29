@@ -76,18 +76,29 @@
       # Keep this scoped to Zed's Codex ACP sessions; the standalone Codex
       # CLI can retain its own model from ~/.codex/config.toml.
       default_config_options = {
-        model = "gpt-6-astra";
+        model = "gpt-6.2-astra";
+        # Pin the effort here: Astra 6.2 otherwise starts at its own default.
+        reasoning_effort = "xhigh";
       };
       env = {
         CODEX_PATH = "codex";
         INITIAL_AGENT_MODE = "agent-full-access";
-        # Astra's advertised Codex maximum; 95% gives 828400 usable tokens.
+        # Astra 6.2's advertised Codex maximum; 95% gives 828400 usable tokens.
         # Keep these overrides in Zed, without changing standalone Codex.
         CODEX_CONFIG = builtins.toJSON {
           model_context_window = 872000;
           model_auto_compact_token_limit = 800000;
         };
       };
+    };
+    # Antigravity CLI ships its own ACP server, so run the llm-agents `agy`
+    # from PATH directly instead of Zed's registry download.
+    "antigravity-cli" = {
+      type = "custom";
+      command = "agy";
+      # Match the full-access defaults of the Claude and Codex threads.
+      args = ["acp" "--dangerously-skip-permissions"];
+      env = {};
     };
   };
 

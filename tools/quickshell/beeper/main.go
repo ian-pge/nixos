@@ -163,6 +163,7 @@ func (b *backend) serve(in io.Reader) error {
 	slots := make(chan struct{}, 8)
 	waveSlots := make(chan struct{}, 2)
 	readSlots := make(chan struct{}, 8)
+	previewSlots := make(chan struct{}, 4)
 	respond := func(req request, p parameters) {
 		ctx, cancel := context.WithTimeout(b.ctx, 90*time.Second)
 		defer cancel()
@@ -200,6 +201,8 @@ func (b *backend) serve(in io.Reader) error {
 			pool := slots
 			if req.Method == "waveform" {
 				pool = waveSlots // Decoding must never consume messaging slots.
+			} else if req.Method == "linkPoster" {
+				pool = previewSlots
 			} else if req.Method == "read" || req.Method == "unread" {
 				pool = readSlots // Catalog/history/media requests must not reject read-state clicks as busy.
 			}
@@ -365,6 +368,9 @@ func (b *backend) handle(ctx context.Context, method string, p parameters) (any,
 	}
 	if b.demo {
 		return b.handleDemo(method, p)
+	}
+	if method == "linkPoster" {
+		return publicLinkPoster(ctx, p.URL)
 	}
 	if method == "connect" {
 		token := strings.TrimSpace(p.Token)

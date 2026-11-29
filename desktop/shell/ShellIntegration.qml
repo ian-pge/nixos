@@ -70,7 +70,7 @@ Scope {
         lastCompletedAt: source.lastCompletedAt, updatedAt: source.updatedAt
       });
       return JSON.stringify({enabled: usage.enabled, active: usage.active,
-        claude: status(usage.claude), codex: status(usage.codex)});
+        claude: status(usage.claude), codex: status(usage.codex), gemini: status(usage.gemini)});
     }
     function toggleUsage() { root.services.usage.refresh(true); }
     function toggleStorage() { root.coordinator.toggle("storage"); }

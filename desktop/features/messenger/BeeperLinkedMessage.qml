@@ -6,6 +6,7 @@ import "./BeeperFormat.js" as Format
 Item {
   id: root
   required property var parts
+  property var beeperData: null
   property bool outgoing: false
   property bool renderEnabled: true
   property real textScale: 1
@@ -47,6 +48,8 @@ Item {
           id: card
           BeeperLinkCard {
             link: part.row.link
+            beeperData: root.beeperData
+            renderEnabled: root.renderEnabled
             outgoing: root.outgoing
             textScale: root.textScale
             accent: root.accent

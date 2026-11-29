@@ -2,7 +2,7 @@ import Quickshell
 import QtQuick
 import "UsageLimits.js" as Limits
 
-// One shared pair of brief CLI reads for every bar, refreshed every five
+// One shared set of brief CLI reads for every bar, refreshed every five
 // minutes while active. Missing startup readings retry independently until
 // available: every 30 seconds initially, then once per minute.
 // No per-screen collector or long-running CLI.
@@ -17,6 +17,9 @@ Scope {
     "--output-format", "stream-json", "--verbose", "--no-session-persistence",
     "--strict-mcp-config", "--settings", "{\"disableAllHooks\":true}"]
   property list<string> codexCommand: ["codex", "app-server"]
+  // A read-only slash command in print mode: no model turn and no saved
+  // conversation. Antigravity refreshes its own Google sign-in.
+  property list<string> geminiCommand: ["agy", "-p", "/usage", "--output-format", "stream-json"]
   property string workingDirectory: Quickshell.env("HOME") || Quickshell.workingDirectory
   property int minimumInterval: 60000
   property int refreshInterval: 300000
@@ -28,8 +31,10 @@ Scope {
   property real lastRefresh: 0
   readonly property var claude: claudeSource
   readonly property var codex: codexSource
-  readonly property bool loading: claudeSource.loading || codexSource.loading
-  readonly property real updatedAt: Math.max(claudeSource.updatedAt, codexSource.updatedAt)
+  readonly property var gemini: geminiSource
+  readonly property var sources: [claudeSource, codexSource, geminiSource]
+  readonly property bool loading: sources.some(source => source.loading)
+  readonly property real updatedAt: Math.max(...sources.map(source => source.updatedAt))
   readonly property real now: clock.date.getTime()
 
   function refresh(force = false) {
@@ -37,13 +42,11 @@ Scope {
     if (!force && lastRefresh > 0 && Date.now() - lastRefresh < minimumInterval) return;
     // A slow provider must not prevent the other from refreshing. Each source
     // guards its own process, including the asynchronous start/exit interval.
-    const claudeStarted = claudeSource.start();
-    const codexStarted = codexSource.start();
-    if (claudeStarted || codexStarted) lastRefresh = Date.now();
+    const started = sources.map(source => source.start());
+    if (started.some(Boolean)) lastRefresh = Date.now();
   }
   function expired() {
-    return Limits.expired(claudeSource.snapshot, Date.now())
-      || Limits.expired(codexSource.snapshot, Date.now());
+    return sources.some(source => Limits.expired(source.snapshot, Date.now()));
   }
   function startupRetriesAllowed() {
     return enabled && active && startupWindow.running
@@ -52,7 +55,7 @@ Scope {
   function scheduleStartupRetry() {
     startupRetry.stop();
     if (!enabled || !active) return;
-    const pending = [claudeSource, codexSource].filter(source =>
+    const pending = sources.filter(source =>
       source.snapshot === null && !source.loading && source.lastStartedAt > 0);
     if (pending.length === 0) return;
     const retryInterval = startupRetriesAllowed() ? startupRetryInterval : recoveryRetryInterval;
@@ -64,7 +67,7 @@ Scope {
     if (!enabled || !active) return;
     const now = Date.now();
     const retryInterval = startupRetriesAllowed() ? startupRetryInterval : recoveryRetryInterval;
-    for (const source of [claudeSource, codexSource]) {
+    for (const source of sources) {
       if (source.snapshot === null && !source.loading && source.lastStartedAt > 0
           && now - source.lastCompletedAt >= retryInterval)
         source.start();
@@ -121,6 +124,15 @@ Scope {
     name: "Codex"
     command: root.codexCommand
     protocol: Limits.codex
+    timeout: root.timeout
+    workingDirectory: root.workingDirectory
+    onLoadingChanged: Qt.callLater(root.scheduleStartupRetry)
+  }
+  UsageSource {
+    id: geminiSource
+    name: "Gemini"
+    command: root.geminiCommand
+    protocol: Limits.antigravity
     timeout: root.timeout
     workingDirectory: root.workingDirectory
     onLoadingChanged: Qt.callLater(root.scheduleStartupRetry)

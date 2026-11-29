@@ -56,6 +56,7 @@ ShellRoot {
     id: usageHoverProbe
     property var claude: null
     property var codex: null
+    property var gemini: null
     property real now: 0
     property int refreshCalls: 0
     function refresh(force) { ++refreshCalls; }
@@ -279,7 +280,8 @@ ShellRoot {
         phoneConnected: services.power.phoneRelay.reportedConnected,
         earbudsSnapshot: services.power.earbudsData.snapshot,
         weather: services.calendar.weather.snapshot,
-        claude: services.usage.claude.snapshot, codex: services.usage.codex.snapshot
+        claude: services.usage.claude.snapshot, codex: services.usage.codex.snapshot,
+        gemini: services.usage.gemini.snapshot
       };
       services.power.phoneRelay.invalidate();
       services.power.earbudsData.invalidate();
@@ -303,6 +305,9 @@ ShellRoot {
         {label: "Semaine · modèle", percent: 99, resetsAt: future}
       ]};
       services.usage.codex.snapshot = {resetCredits: 1, limits: [{label: "Semaine", minutes: 10080, percent: 46, resetsAt: future}]};
+      services.usage.gemini.snapshot = {limits: [
+        {window: "five_hour", label: "Session en cours", percent: 10, resetsAt: future},
+        {window: "seven_day", label: "Semaine", percent: 25, resetsAt: future}]};
       previewAudio.volume = 65; previewAudio.muted = false; previewAudio.microphoneMuted = false;
       bar.services = Object.assign({}, services, {audio: previewAudio});
       return () => {
@@ -324,6 +329,7 @@ ShellRoot {
         services.brightness.values = previous.brightness;
         services.calendar.weather.snapshot = previous.weather;
         services.usage.claude.snapshot = previous.claude; services.usage.codex.snapshot = previous.codex;
+        services.usage.gemini.snapshot = previous.gemini;
         bar.services = Qt.binding(() => app.services);
       };
     }
@@ -361,7 +367,7 @@ ShellRoot {
         }
         const cellGroups = [["systemPill", "memoryPill", "gpuPill", "vramPill"], ["batteryPill", "keyboardBatteryPill"],
           ["bluetoothPill", "wifiPill", "microphonePill", "doNotDisturbPill"],
-          ["brightnessPill", "volumePill"], ["gptUsageDial", "claudeFiveHourDial", "claudeWeeklyDial"]];
+          ["brightnessPill", "volumePill"], ["gptUsageDial", "claudeUsageDial", "geminiUsageDial"]];
         for (let group = 0; group < cellGroups.length; ++group) {
           const block = blocks[group];
           for (const [index, name] of cellGroups[group].entries()) {
@@ -371,7 +377,8 @@ ShellRoot {
             const center = cell.mapToItem(block, cell.width / 2, cell.height / 2);
             fixture.stage += " " + JSON.stringify({center, blockWidth: block.width, blockHeight: block.height});
             if (block.objectName === "usageBlock") {
-              const countdown = findChild(block, name + "Countdown");
+              // Dual-ring dials stack two countdowns; the column is centred on the dial.
+              const countdown = findChild(block, name + "Countdowns");
               fixture.stage = "quota grid " + name + ": " + JSON.stringify({center,
                 caption: countdown.mapToItem(block, 0, 0), bottom: cell.mapToItem(block, 0, cell.height), index});
               verify(countdown !== null && countdown.visible);
@@ -846,11 +853,14 @@ ShellRoot {
             ["storagePill", "dialIcon"], ["batteryPill", "dialIcon"], ["keyboardBatteryPill", "dialIcon"],
             ["volumePill", "dialIcon"], ["brightnessPill", "dialIcon"], ["systemPill", "dialIcon"],
             ["memoryPill", "dialIcon"], ["gpuPill", "dialIcon"], ["vramPill", "dialIcon"],
-            ["gptUsageDial", "dialLogo"], ["claudeFiveHourDial", "dialLogo"], ["claudeWeeklyDial", "dialLogo"]]) {
+            ["gptUsageDial", "dialLogo"], ["claudeUsageDial", "dialLogo"], ["geminiUsageDial", "dialLogo"]]) {
           const icon = findChild(findChild(bar.contentItem, name), iconName);
           verify(icon !== null, name);
-          compare(icon.width, fixture.theme.barIconSize, name);
-          compare(icon.height, fixture.theme.barIconSize, name);
+          // Dual-ring usage dials shrink the logo to clear their inner ring.
+          const size = name === "claudeUsageDial" || name === "geminiUsageDial"
+            ? fixture.theme.barSize(13) : fixture.theme.barIconSize;
+          compare(icon.width, size, name);
+          compare(icon.height, size, name);
         }
         for (const [name, outlineName] of [["updatesPill", "pill-outline"]]) {
           const block = findChild(bar.contentItem, name), outline = findChild(block, outlineName);
@@ -1702,28 +1712,33 @@ ShellRoot {
         verify(findChild(capsule, "usagePanel") === null);
         verify(block !== null && block.visible);
         usageHoverProbe.claude = usage.claude; usageHoverProbe.codex = usage.codex;
+        usageHoverProbe.gemini = usage.gemini;
         usageHoverProbe.now = usage.now; usageHoverProbe.refreshCalls = 0;
         block.controller = usageHoverProbe;
         // Adding the fixture's battery block repositions this right-anchored row.
         wait(50);
-        for (const [name, remaining] of [["gptUsageDial", 54],
-            ["claudeFiveHourDial", 80], ["claudeWeeklyDial", 66]]) {
+        for (const [name, remaining, weekly, badge] of [["gptUsageDial", 54, null, "1"],
+            ["claudeUsageDial", 80, 66, "2"], ["geminiUsageDial", 90, 75, ""]]) {
           const dial = findChild(block, name);
           fixture.stage = "usage reading " + name + " " + dial.value;
           verify(dial !== null && dial.visible);
           compare(dial.value, remaining); compare(dial.badgeText, "");
-          compare(dial.tooltipText, remaining + "%");
+          compare(dial.dualRing, weekly !== null);
+          if (weekly !== null) {
+            compare(dial.innerValue, weekly);
+            compare(dial.tooltipText, "5 h : " + remaining + "%\nSemaine : " + weekly + "%");
+          } else compare(dial.tooltipText, remaining + "%");
           verify(dial.accessibleText.includes("Réinitialisation"));
           const logo = findChild(dial, "dialLogo");
           fixture.stage = "usage logo: " + JSON.stringify({visible: logo.visible, status: logo.status,
             y: logo.y, height: logo.height, dialHeight: dial.height, source: logo.source});
           verify(logo.visible); tryCompare(logo, "status", Image.Ready);
           compare(logo.y + logo.height / 2, dial.height / 2);
-          compare(logo.width, fixture.theme.barIconSize);
+          compare(logo.width, weekly !== null ? fixture.theme.barSize(13) : fixture.theme.barIconSize);
           const counter = findChild(dial, "resetCreditsBadge");
           verify(counter !== null);
-          compare(counter.visible, name !== "claudeFiveHourDial");
-          compare(findChild(counter, "resetCreditsCount").text, name === "gptUsageDial" ? "1" : "2");
+          compare(counter.visible, badge !== "");
+          compare(findChild(counter, "resetCreditsCount").text, badge);
           fixture.stage = "usage pointer " + name;
           verify(!dial.interactive);
           compare(findChild(dial, "dialPointer").cursorShape, Qt.ArrowCursor);
@@ -1740,7 +1755,7 @@ ShellRoot {
         compare(app.coordinator.mode, "workspaces");
         verify(!usage.enabled); verify(!usage.active); verify(!usage.loading);
         compare(usage.claude.run, 0); compare(usage.codex.run, 0);
-        const claudeDial = findChild(block, "claudeWeeklyDial");
+        const claudeDial = findChild(block, "claudeUsageDial");
         const count = findChild(claudeDial, "resetCreditsCount");
         const counter = findChild(claudeDial, "resetCreditsBadge");
         usage.claude.snapshot = Object.assign({}, usage.claude.snapshot, {resetCredits: 0});

@@ -18,6 +18,7 @@
   claude-code,
   nodejs,
   codex,
+  antigravity-cli,
   systemd,
 }: let
   attachmentPicker = writeShellApplication {
@@ -81,7 +82,8 @@ in
     substituteInPlace "$out/features/usage/UsageController.qml" \
       --replace-fail 'claudeCommand: ["node", Qt.resolvedUrl("../../../tools/quickshell/usage/claude-usage.mjs").toString().replace(/^file:\/\//, ""), "claude",' \
         'claudeCommand: ["${nodejs}/bin/node", "${../../tools/quickshell/usage/claude-usage.mjs}", "${claude-code}/bin/claude",' \
-      --replace-fail 'codexCommand: ["codex",' 'codexCommand: ["${codex}/bin/codex",'
+      --replace-fail 'codexCommand: ["codex",' 'codexCommand: ["${codex}/bin/codex",' \
+      --replace-fail 'geminiCommand: ["agy",' 'geminiCommand: ["${antigravity-cli}/bin/agy",'
     substituteInPlace "$out/features/audio/AudioAvailability.qml" \
       --replace-fail '"pw-dump"' '"${pipewire}/bin/pw-dump"'
     substituteInPlace "$out/features/notifications/NotificationData.qml" \

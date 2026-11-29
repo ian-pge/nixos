@@ -66,6 +66,7 @@ var sideDate = "#8bd5ca";
 var sideTime = "#ed8796";
 // Persistent plan-limit dials share the same accent.
 var usageAccent = "#b7bdf8";
+var usageWeekAccent = "#91d7e3"; // Sky: weekly inner ring and its countdown
 var keyboardSystem = "#a6da95";
 
 // Messenger typography is independent from the compact top-bar widgets.

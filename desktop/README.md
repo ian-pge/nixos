@@ -385,14 +385,22 @@ clock pill uses electric cyan (`#00f5ff`).
 The reserved top strip is 58 px high.
 Icons, outlines, spacing, workspace pills and countdown text scale together.
 
-The bar shows three logo dials: GPT/Codex's main quota, Claude's five-hour quota
-and its all-model weekly quota. Rings show remaining allowance; hover for the exact
-percentage. A single row pairs each dial with its automatic reset countdown
-on its right, updated every minute: rounded days from 24 hours onward, hours and
-minutes below 24 hours (`4h05`), in a 20 px font without automatic shrinking.
-Missing or elapsed reset dates leave the countdown blank; it appears automatically
+The bar shows three logo dials: GPT/Codex's main quota, then one dual-ring dial
+each for Claude (all models) and Gemini (Antigravity CLI). On a dual-ring dial,
+the outer ring is the five-hour window (lavender) and the thinner inner ring the
+week (Sky, `#91d7e3`); the logo shrinks to 13 units to clear it. Rings show
+remaining allowance; hover for the exact percentages. A single row pairs each
+dial with its automatic reset countdowns on its right, updated every minute:
+rounded days from 24 hours onward, hours and minutes below 24 hours (`4h05`).
+GPT keeps one 20 px line. Dual-ring dials stack two 16 px lines, five hours on
+top in lavender and the week below in Sky, each in its ring's colour (red once
+that window is exhausted), without automatic shrinking.
+Missing or elapsed reset dates leave that countdown blank, and the remaining line stays centred; it appears automatically
 when the provider supplies a future reset date.
 The widget contracts to its visible contents, with no reserved space for absent countdowns.
+When the last cell stacks two countdowns, they reach into the widget's rounded
+end, so that cell keeps a 7-unit right margin instead of 2 to stay as far from
+the curve as the first dial does from the other end.
 The dials are hover-only and keep the normal pointer. Exact reset dates
 and freshness remain in the accessible label. Top-right badges show available
 reset credits once per provider when greater than zero. Like the earbuds' check,
@@ -401,13 +409,18 @@ and countdowns. A failed Claude reset read
 shows `?`, with an explanatory hover message, rather than silently hiding the badge.
 Badges have their own space beside the dial, clear of both the logo and countdown,
 and remain within the rounded widget background.
+The Gemini dial has no reset badge. While Gemini is unused, Antigravity reports a
+rolling reset (now plus the window), so they read `5h00` and `7 j`. Antigravity's
+own Claude/GPT allowance is not shown.
 One shared controller reads the signed-in official CLIs at startup and every five minutes.
 Until a provider returns its first reading, it retries independently every 30 seconds
 for five minutes, then once per minute while the bar is active. Failed attempts
 leave a safe error category in the Quickshell journal. Inspect the current attempt
 counts and errors without triggering another request with
 `qs ipc -c top-bar call topbar usageStatus`.
-It submits no prompts and consumes no reset credits. After Claude Code refreshes
+It submits no prompts and consumes no reset credits. Gemini is read with
+`agy -p /usage --output-format stream-json`, a read-only slash command with no
+model turn and no saved conversation. After Claude Code refreshes
 its authentication, a small [helper](../tools/quickshell/usage/claude-usage.mjs)
 reads its OAuth access token and requests the dedicated reset status. Credentials
 are never printed or modified; failed reset reads preserve the quota reading.

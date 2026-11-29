@@ -1,9 +1,10 @@
 .pragma library
 
 // Subscription limits come from each official CLI, already signed in with the
-// user's own account: Claude Code's stream-json control protocol and Codex's
-// app-server JSON-RPC. The Claude helper adds its dedicated reset-status read.
-// Both interfaces are marked experimental upstream, so every field is
+// user's own account: Claude Code's stream-json control protocol, Codex's
+// app-server JSON-RPC and Antigravity CLI's print-mode `/usage` record. The
+// Claude helper adds its dedicated reset-status read.
+// These interfaces are marked experimental upstream, so every field is
 // validated: an unexpected shape becomes an explicit error, never a guess.
 
 var claudeInitializeId = "quickshell-usage-initialize";
@@ -288,6 +289,70 @@ var codex = {
   }
 };
 
+// Antigravity CLI answers `-p /usage` in stream-json mode with one structured
+// `command_result` line: no prompt, turn or saved conversation. Buckets are
+// identified by their stable ids; only the Gemini group is shown, not
+// Antigravity's own Claude/GPT allowance.
+var antigravityWindows = { "gemini-5h": "five_hour", "gemini-weekly": "seven_day" };
+var antigravityLabels = { five_hour: "Session en cours", seven_day: "Semaine" };
+
+function antigravityLimit(bucket) {
+  if (!isObject(bucket)) return null;
+  var key = antigravityWindows[bucket.id];
+  var fraction = finite(bucket.remaining_fraction);
+  if (key === undefined || fraction === null || fraction < 0 || fraction > 1) return null;
+  var resetsAt = isoTime(bucket.reset_time);
+  // An epoch reset is the CLI's placeholder for "no window", never a date.
+  // Rounded to a millionth so float noise (1 - 0.9) never floors 10 % to 9 %.
+  return limit(antigravityLabels[key], Math.round((1 - fraction) * 1e8) / 1e6,
+    resetsAt !== null && resetsAt > 0 ? resetsAt : null, key);
+}
+
+function antigravitySnapshot(data) {
+  if (!isObject(data) || !Array.isArray(data.groups))
+    return failure("Réponse inattendue d’Antigravity");
+  var rows = [];
+  for (var group = 0; group < data.groups.length; ++group) {
+    var buckets = isObject(data.groups[group]) ? data.groups[group].buckets : null;
+    if (!Array.isArray(buckets)) continue;
+    for (var index = 0; index < buckets.length; ++index) {
+      var row = antigravityLimit(buckets[index]);
+      if (row !== null && !rows.some(function(known) { return known.window === row.window; }))
+        rows.push(row);
+    }
+  }
+  if (rows.length === 0) return failure("Limites Gemini indisponibles");
+  rows.sort(function(left, right) { return left.window === "five_hour" ? -1 : right.window === "five_hour" ? 1 : 0; });
+  return success({
+    plan: "",
+    limits: rows,
+    // No `resetCredits`: Antigravity has no reset balance, unlike an unknown one.
+    notes: [],
+    blocked: rows.some(function(row) { return row.reached; })
+  });
+}
+
+var antigravity = {
+  // The slash command is in the arguments; nothing is written to stdin.
+  opening: function() { return []; },
+  step: function(message) {
+    if (!isObject(message)) return null;
+    if (message.event === "command_result") {
+      var command = message.command;
+      if (!isObject(command) || command.name !== "usage") return null;
+      return antigravitySnapshot(command.data);
+    }
+    // The final record only matters when no usage record preceded it.
+    if (message.event === "result") {
+      var result = isObject(message.result) ? message.result : null;
+      return failure(result !== null && result.status === "SUCCESS"
+        ? "Limites Gemini indisponibles" : "Antigravity a refusé la lecture",
+        result !== null ? result.error : "");
+    }
+    return null;
+  }
+};
+
 function pad(value) {
   return value < 10 ? "0" + value : String(value);
 }
@@ -353,7 +418,8 @@ function expired(snapshot, now) {
 }
 
 // The bar shows one ordinary Codex window (weekly on the current plan), and
-// exactly Claude's all-model weekly / five-hour windows, never a model subset.
+// exactly the all-model weekly / five-hour windows of Claude and Gemini,
+// never a model subset.
 function barWindow(snapshot, key) {
   var rows = isObject(snapshot) && Array.isArray(snapshot.limits) ? snapshot.limits : [];
   if (key === "codex") return rows.find(function(row) { return row.minutes === 10080; }) || rows[0] || null;
@@ -364,6 +430,36 @@ function remainingPercent(row, now) {
   if (!isObject(row) || finite(row.percent) === null) return null;
   if (finite(row.resetsAt) !== null && row.resetsAt <= now) return null;
   return Math.max(0, Math.min(100, 100 - row.percent));
+}
+
+// Hover text of a dual-ring dial: only the two remaining percentages.
+function dualRemainingText(fiveHour, weekly, now) {
+  function line(name, row) {
+    var remaining = remainingPercent(row, now);
+    return name + " : " + (remaining === null ? "—" : Math.round(remaining) + "%");
+  }
+  return line("5 h", fiveHour) + "\n" + line("Semaine", weekly);
+}
+
+// Accessible text of a dual-ring dial: both windows, then the shared source state.
+function dualQuotaTooltip(label, source, fiveHour, weekly, now) {
+  var lines = [label];
+  [["5 h", fiveHour], ["Semaine", weekly]].forEach(function(entry) {
+    var row = entry[1], remaining = remainingPercent(row, now);
+    if (remaining !== null)
+      lines.push(entry[0] + " : " + percentText(remaining) + " restants"
+        + (resetText(row.resetsAt, now) ? " · " + resetText(row.resetsAt, now) : ""));
+    else if (row && finite(row.resetsAt) !== null && row.resetsAt <= now)
+      lines.push(entry[0] + " : réinitialisation en attente de confirmation");
+    else lines.push(entry[0] + " : " + (source.loading ? "actualisation…" : "limite indisponible"));
+  });
+  if (source.error) lines.push("Actualisation échouée : " + source.error);
+  var resets = isObject(source.snapshot) ? source.snapshot.resetCredits : null;
+  if (resets !== undefined)
+    lines.push(finite(resets) === null ? "Nombre de resets indisponible"
+      : plural(resets, "reset disponible", "resets disponibles"));
+  if (source.updatedAt > 0) lines.push(updateText(source.updatedAt, now));
+  return lines.join("\n");
 }
 
 function quotaTooltip(label, source, row, now) {
@@ -377,8 +473,9 @@ function quotaTooltip(label, source, row, now) {
   if (row && remaining !== null && resetText(row.resetsAt, now)) lines.push(resetText(row.resetsAt, now));
   if (source.error) lines.push("Actualisation échouée : " + source.error);
   var resets = isObject(source.snapshot) ? source.snapshot.resetCredits : null;
-  lines.push(finite(resets) === null ? "Nombre de resets indisponible"
-    : plural(resets, "reset disponible", "resets disponibles"));
+  if (resets !== undefined)
+    lines.push(finite(resets) === null ? "Nombre de resets indisponible"
+      : plural(resets, "reset disponible", "resets disponibles"));
   if (source.updatedAt > 0) lines.push(updateText(source.updatedAt, now));
   lines.push("Cliquer pour actualiser");
   return lines.join("\n");

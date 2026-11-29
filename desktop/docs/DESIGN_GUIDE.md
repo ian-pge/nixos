@@ -870,12 +870,21 @@ et sans lancer de hooks ou de serveurs MCP. Ne pas ajouter `CLAUDE_CODE_DISABLE_
 cela ferait relire le cache local plutôt que l'usage courant.
 Codex utilise `account/rateLimits/read` via app-server ; seuls ses quotas
 principaux sont affichés, pas les réserves expérimentales.
+Gemini passe par Antigravity CLI : `agy -p /usage --output-format stream-json`
+est une commande slash en lecture seule, sans tour de modèle ni conversation
+sauvegardée, et sans écriture sur stdin. Seul l'enregistrement `command_result`
+est lu ; les fenêtres sont identifiées par leur `id` (`gemini-5h`,
+`gemini-weekly`), jamais par leur libellé. Le groupe « Claude and GPT models »
+d'Antigravity n'est pas affiché, et une date de reset à l'époque Unix est un
+marqueur d'absence, pas une date. Une sortie sans enregistrement (code 2 avec une
+clé API) est une erreur, pas un quota plein.
 Les crédits de réinitialisation ne sont jamais consommés ; pour Claude,
 un statut de grants absent reste inconnu et renvoie à la page d'usage.
 Le compteur de resets est conservé séparément dans `snapshot.resetCredits` :
 un entier positif ou nul, et `null` si la source ne le fournit pas. Les grants
-Claude expirés ou pas encore actifs sont exclus. Un badge sur Codex et un sur la ligne Claude semaine
-affichent les nombres strictement positifs. Une lecture Claude en échec affiche
+Claude expirés ou pas encore actifs sont exclus. Un badge sur Codex et un sur le cadran Claude
+affichent les nombres strictement positifs. Gemini n'a pas de solde de resets :
+son snapshot n'a pas de `resetCredits`, ni badge ni ligne dans le libellé. Une lecture Claude en échec affiche
 `?` et une infobulle explicite ; un zéro confirmé n'affiche rien. Ces badges opaques
 restent dans les bornes de rendu du bloc, sans région de verre superposée.
 Leur largeur est réservée à côté du cadran : ils ne recouvrent ni le logo ni le
@@ -883,18 +892,28 @@ compte à rebours, même lorsque celui-ci est absent.
 Ils sont informatifs et ne déclenchent aucune réinitialisation.
 
 Les quotas sont trois cadrans permanents : un quota principal Codex (la semaine
-si elle existe), puis les fenêtres Claude de cinq heures et hebdomadaire tous
-modèles, identifiées par les données du protocole et non leur libellé traduit.
+si elle existe), puis un cadran à double anneau pour Claude (tous modèles) et
+un pour Gemini. Les fenêtres sont identifiées par les données du protocole et
+non leur libellé traduit. Sur un double anneau, l'anneau extérieur est la
+fenêtre de cinq heures (lavande, `usageAccent`) et l'anneau intérieur, plus
+fin, la semaine (Sky, `usageWeekAccent`) ; le logo passe à 13 unités pour
+dégager l'anneau intérieur. Un anneau épuisé passe en rouge.
 Les cadrans montrent le pourcentage restant. Une seule rangée présente
-GPT/Codex, Claude cinq heures puis Claude semaine, avec à droite de chaque logo
-le compte à rebours du reset automatique : jours arrondis au plus proche dès
-24 heures, heures et minutes uniquement en dessous de 24 heures (`4h05`). Le texte
-fait 20 px, sans réduction automatique. L'horloge partagée le recalcule chaque
-minute. Sans date future de reset, aucun texte n'est affiché. Le compte à rebours
+GPT/Codex, Claude puis Gemini, avec à droite de chaque logo
+les comptes à rebours du reset automatique : jours arrondis au plus proche dès
+24 heures, heures et minutes uniquement en dessous de 24 heures (`4h05`).
+GPT garde une ligne de 20 px. Les doubles anneaux empilent deux lignes de
+16 px : cinq heures en haut, semaine en bas, chacune dans la couleur de son
+anneau. Pas de réduction automatique. L'horloge partagée le recalcule chaque
+minute. Sans date future de reset, la ligne concernée disparaît et l'autre reste centrée. Le compte à rebours
 apparaît automatiquement dès que le fournisseur donne une échéance future. Chaque
 cellule ajuste sa largeur au texte visible ; sans compte à rebours, elle ne réserve
-que la largeur du cadran. Le fond du widget suit ces dimensions.
-Le survol affiche uniquement le pourcentage restant. La date exacte du prochain
+que la largeur du cadran. Le fond du widget suit ces dimensions. Deux lignes
+empilées dans la dernière cellule atteignent l'extrémité arrondie : cette cellule
+garde alors une marge droite de 7 unités au lieu de 2, pour rester aussi loin de
+la courbe que le premier cadran l'est de l'autre extrémité.
+Le survol affiche uniquement le pourcentage restant, ou les deux pour un double
+anneau (`5 h : 66%` puis `Semaine : 94%`). La date exacte du prochain
 reset et les erreurs de lecture restent dans le libellé d'accessibilité. Une fenêtre
 expirée reste inconnue jusqu'à confirmation du serveur. Aucun panneau central
 `usage` n'est instancié. Ces jauges sont
@@ -911,7 +930,9 @@ tentatives initiales. Masquer ou réactiver le contrôleur ne prolonge pas cette
 fenêtre de démarrage. Les processus vivent uniquement le temps
 d'une lecture, avec timeout et arrêt forcé si nécessaire.
 `desktop.nix` épingle les mêmes versions de CLI que le profil utilisateur.
-Les fixtures simulent les deux protocoles sans contacter les fournisseurs.
+Tant que Gemini n'est pas utilisé, Antigravity renvoie un reset glissant
+(maintenant plus la fenêtre) : les comptes à rebours restent à `5h00` et `7 j`.
+Les fixtures simulent les trois protocoles sans contacter les fournisseurs.
 
 ## Clavier et saisie
 

@@ -420,30 +420,93 @@ function textLinkRanges(body) {
   }
   return ranges;
 }
+function youtubeVideoID(host, path, query) {
+  let match;
+  if (host === "youtu.be") match = /^\/([A-Za-z0-9_-]{11})\/?$/.exec(path);
+  else if (["youtube.com", "m.youtube.com", "music.youtube.com"].includes(host)) {
+    if (path === "/watch") match = /(?:^|&)v=([A-Za-z0-9_-]{11})(?:&|$)/.exec(query || "");
+    else match = /^\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{11})\/?$/.exec(path);
+  }
+  return match ? match[1] : "";
+}
+// Use a platform-scoped content key; the full shared URL remains the click/copy target.
+function socialPreview(host, path, query) {
+  const youtube = youtubeVideoID(host, path, query);
+  if (youtube) return {site: "YouTube", id: youtube, video: true, poster: "https://i.ytimg.com/vi/" + youtube + "/hqdefault.jpg"};
+  let m;
+  if (["instagram.com", "instagr.am"].includes(host)) {
+    if (/^\/share\/(?:reel\/)?[\w-]+\/?$/.test(path)) return {site: "Instagram", id: path.replace(/\/$/, ""), video: path.startsWith("/share/reel/"), page: "https://www.instagram.com" + path};
+    m = /^\/(?:[\w.]+\/)?(reels?|tv|p)\/([\w-]+)\/?$/.exec(path);
+    if (m) return {site: "Instagram", id: m[2], video: m[1] !== "p", page: "https://www.instagram.com/" + (m[1] === "reels" ? "reel" : m[1]) + "/" + m[2] + "/"};
+  }
+  if (["tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com"].includes(host)) {
+    m = /^\/@[\w.-]+\/(video|photo)\/(\d+)\/?$/.exec(path);
+    if (m) return {site: "TikTok", id: m[2], video: m[1] === "video", page: "https://www.tiktok.com" + path};
+    m = (host === "vm.tiktok.com" || host === "vt.tiktok.com" ? /^\/([\w-]+)\/?$/ : /^\/t\/([\w-]+)\/?$/).exec(path);
+    if (m) return {site: "TikTok", id: "share/" + m[1], video: true, page: "https://" + host + path};
+  }
+  if (host === "vimeo.com" || host === "player.vimeo.com") {
+    m = /^\/(?:video\/)?(\d+)(?:\/([a-f\d]+))?\/?$/.exec(path);
+    if (m) {
+      const hash = m[2] || /(?:^|&)h=([a-f\d]+)(?:&|$)/i.exec(query || "")?.[1];
+      return {site: "Vimeo", id: m[1], video: true, page: "https://vimeo.com/" + m[1] + (hash ? "/" + hash : "")};
+    }
+  }
+  if (host === "dailymotion.com" || host === "dai.ly") {
+    m = (host === "dai.ly" ? /^\/([a-zA-Z0-9]+)\/?$/ : /^\/(?:embed\/)?video\/([a-zA-Z0-9]+)(?:_[^/]*)?\/?$/).exec(path);
+    if (m) return {site: "Dailymotion", id: m[1], video: true, poster: "https://www.dailymotion.com/thumbnail/video/" + m[1]};
+  }
+  return null;
+}
 function linkPresentation(link) {
   const url = String(link?.url || "").trim();
-  if (/^mailto:[^\s]+$/i.test(url)) return {url: url, site: "Email", title: link.title || "Envoyer un e-mail", address: url.slice(7).split("?")[0], video: false};
-  const match = /^(https?):\/\/([^\s/?#]+)([^\s?#]*)(?:[?#][^\s]*)?$/i.exec(url);
+  if (/^mailto:[^\s]+$/i.test(url)) return {url: url, site: "Email", title: link.title || "Envoyer un e-mail", address: url.slice(7).split("?")[0], key: url, video: false};
+  const match = /^(https?):\/\/([^\s/?#]+)([^\s?#]*)(?:\?([^\s#]*))?(?:#[^\s]*)?$/i.exec(url);
   if (!match) return null;
   const host = match[2].slice(match[2].lastIndexOf("@") + 1).toLowerCase().replace(/^www\./, "");
   if (!host) return null;
-  const video = ["youtu.be", "youtube.com", "m.youtube.com", "music.youtube.com"].includes(host);
+  const media = socialPreview(host, match[3], match[4]);
   let path = match[3] === "/" ? "" : match[3];
-  const videoID = video && /[?&]v=([^&#]+)/.exec(url);
-  if (videoID) path = "/watch?v=" + videoID[1];
+  if (media?.site === "YouTube" && path === "/watch") path += "?v=" + media.id;
   try { path = decodeURI(path); } catch (_) {}
   const title = typeof link.title === "string" ? link.title.trim() : "";
-  return {url: url, site: video ? "YouTube" : host,
-    title: title && title !== url ? title : video ? "Vidéo YouTube" : host,
-    address: host + path, video: video};
+  const img = typeof link.img === "string" ? link.img.trim() : "";
+  const authority = match[2], scheme = match[1].toLowerCase();
+  // Beeper sometimes drops www from a preview URL. Keep the full path, query and
+  // fragment when matching that record, and always open the original text URL.
+  const previewKey = authority.includes("@") ? url : scheme + "://" + host + url.slice(match[1].length + 3 + authority.length);
+  return {url: url, site: media?.site || host, key: media ? media.site + ":" + media.id : url, previewKey: previewKey,
+    title: title && title !== url ? title : media?.video ? "Vidéo " + media.site : media?.site || host,
+    summary: typeof link.summary === "string" ? link.summary.trim() : "",
+    address: host + path, video: !!media?.video, poster: media?.poster || "", page: media ? media.page || "" : authority.includes("@") ? "" : url,
+    img: /^(?:https?:\/\/|(?:local)?mxc:\/\/|file:\/\/\/|\/(?!\/)|data:image\/(?:jpeg|png|webp|gif|avif);base64,)/i.test(img) ? (img.startsWith("/") ? "file://" + img : img) : ""};
 }
 // Cards are presentation only. Copying a whole message still uses text(message),
 // including its original URLs, punctuation, tracking parameters and line breaks.
 function messageParts(message) {
-  const body = text(message), metadata = {}, used = new Set(), parts = [];
+  const body = text(message), metadata = new Map(), aliases = new Map(), used = new Set(), parts = [];
+  const byAddress = new Map();
   for (const link of links(message)) {
     const view = linkPresentation(link);
-    if (view && !metadata[view.url]) metadata[view.url] = view;
+    if (!view) continue;
+    const original = linkPresentation({url: link.originalURL});
+    if (original && original.key !== view.key) aliases.set(original.key, view.key);
+    const previous = metadata.get(view.key);
+    if (previous) {
+      if (!link.title || link.title === link.url) view.title = previous.title;
+      view.img = view.img || previous.img;
+      view.summary = view.summary || previous.summary;
+    }
+    metadata.set(view.key, view);
+    if (view.previewKey) byAddress.set(view.previewKey, view.key);
+  }
+  // A bridge can supply separate preview records for the short and resolved URL.
+  for (const [alias, key] of aliases) {
+    const short = metadata.get(alias), resolved = metadata.get(key);
+    if (!short || !resolved) continue;
+    resolved.img = resolved.img || short.img;
+    resolved.summary = resolved.summary || short.summary;
+    metadata.delete(alias);
   }
   let cursor = 0, cardCount = 0;
   function addText(value) {
@@ -454,28 +517,34 @@ function messageParts(message) {
     // Literal markup and code remain text, never a link or an HTML resource.
     const before = body.slice(0, range.start), tagStart = before.lastIndexOf("<");
     if (tagStart > before.lastIndexOf(">") && tagStart !== range.start - 1 || before.split("`").length % 2 === 0) continue;
-    const view = metadata[range.url] || linkPresentation({url: range.url});
+    const view = linkPresentation({url: range.url});
     if (!view) continue;
-    addText(body.slice(cursor, range.start));
-    parts.push({kind: "link", link: view}); used.add(view.url); ++cardCount;
-    cursor = range.end;
+    const wrapped = body[range.start - 1] === "<" && body[range.end] === ">";
+    addText(body.slice(cursor, wrapped ? range.start - 1 : range.start));
+    const matched = metadata.has(view.key) ? view.key : byAddress.get(view.previewKey) || view.key;
+    const key = aliases.get(view.key) || aliases.get(matched) || matched;
+    const preview = metadata.get(key) || view;
+    if (!used.has(key)) {
+      parts.push({kind: "link", link: Object.assign({}, preview, {url: view.url, address: view.address,
+        page: preview.page === preview.url ? view.url : preview.page})});
+      used.add(key);
+      ++cardCount;
+    }
+    cursor = wrapped ? range.end + 1 : range.end;
   }
   addText(body.slice(cursor));
-  for (const url of Object.keys(metadata)) if (!used.has(url)) { parts.push({kind: "link", link: metadata[url]}); ++cardCount; }
+  for (const [key, view] of metadata) {
+    if (!used.has(key)) { parts.push({kind: "link", link: view}); ++cardCount; }
+  }
   return cardCount ? parts : [];
 }
-// Metadata and plain URLs share the same exact opening/copying targets.
+// Keyboard navigation follows the same targets and order as the visible cards.
 function messageLinks(message) {
   const result = [], seen = new Set();
-  function add(value, title) {
-    if (typeof value !== "string") return;
-    let url = value.trim();
-    if (/^www\./i.test(url)) url = "https://" + url;
-    if (!/^(https?:|mailto:)/i.test(url) || seen.has(url)) return;
-    seen.add(url);
-    result.push({url: url, title: typeof title === "string" ? title : ""});
+  for (const part of messageParts(message)) {
+    if (part.kind !== "link" || seen.has(part.link.url)) continue;
+    seen.add(part.link.url);
+    result.push(part.link);
   }
-  for (const link of Array.isArray(message?.links) ? message.links : []) add(link?.url, link?.title);
-  for (const range of textLinkRanges(text(message))) add(range.url, "");
   return result;
 }

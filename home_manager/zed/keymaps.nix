@@ -16,6 +16,10 @@
         "agent::NewExternalAgentThread"
         {agent = "codex-acp";}
       ];
+      "ctrl-a v" = [
+        "agent::NewExternalAgentThread"
+        {agent = "antigravity-cli";}
+      ];
       "ctrl-a enter" = "agent::NewTerminalThread";
       # Fuzzy finders: Ctrl+F, then Space or Slash.
       "ctrl-f space" = "file_finder::Toggle";

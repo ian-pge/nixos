@@ -244,6 +244,7 @@ Item {
           active: root.hasLinkCards
           sourceComponent: BeeperLinkedMessage {
             parts: root.linkedParts
+            beeperData: root.beeperData
             outgoing: root.outgoing; textScale: root.textScale; accent: root.networkAccent
             renderEnabled: root.renderMedia
             enabled: root.playbackEnabled && root.renderMedia
