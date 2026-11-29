@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Stand-in for `agy -p /usage --output-format stream-json`: fixed quota
+# records, never contacting Google. Stdin is never read, as upstream.
+# Modes: ok, reached, refused, api-key, hang.
+mode=${1:-ok}
+now=$(date +%s)
+iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+result() {
+  printf '{"event":"result","result":{"conversation_id":"","status":"%s","response":"","num_turns":0}}\n' "$1"
+}
+usage() {
+  # $1/$2: Gemini five-hour/weekly remaining fractions. The third-party group
+  # keeps the CLI's epoch placeholder and must never be displayed.
+  printf '{"event":"command_result","command":{"name":"usage","data":{"groups":[{"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","window":"weekly","remaining_fraction":0.1,"reset_time":"1970-01-01T00:00:00Z"},{"id":"3p-5h","window":"5h","remaining_fraction":0.2,"reset_time":"1970-01-01T00:00:00Z"}]},{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":%s,"reset_time":"%s"},{"id":"gemini-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":%s,"reset_time":"%s"}]}]}}}\n' \
+    "$2" "$(iso $((now + 400000)))" "$1" "$(iso $((now + 9000)))"
+}
+case "$mode" in
+  ok) usage 0.75 0.4; result SUCCESS ;;
+  reached) usage 0 0.4; result SUCCESS ;;
+  refused) result ERROR ;;
+  # API-key sign-ins have no account quota: the CLI exits 2 without a record.
+  api-key) exit 2 ;;
+  hang) exec sleep 60 ;;
+esac
+exit 0
