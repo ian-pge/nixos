@@ -181,9 +181,10 @@ ShellRoot {
           const badge = findChild(dial, "resetCreditsBadge"), r = badge.radius;
           verify(badge.visible);
           compare(badge.x + badge.width, dial.width - root.theme.barSize(3));
-          compare(badge.y, root.theme.barSize(2));
+          compare(badge.y, dial.height - badge.height - root.theme.barSize(2));
           compare(badge.height, root.theme.barSize(10));
-          verify(badge.y + badge.height <= logo.y + logo.height / 2,
+          compare(badge.color, root.theme.usageAccent, "Reset badges share the provider-logo lavender accent");
+          verify(badge.y >= logo.y + logo.height / 2,
             "Overlay leaves the centre of the provider logo clear");
           const label = findChild(badge, "resetCreditsCount");
           verify(label.implicitWidth <= badge.width - root.theme.barSize(2),

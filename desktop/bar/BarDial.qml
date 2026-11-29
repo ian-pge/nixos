@@ -20,9 +20,11 @@ Item {
   property color accent: Theme.foreground
   property bool interactive: false
   property bool forceHovered: false
+  property bool dimmed: false
   property bool muted: false
   property bool charging: false
   property bool attention: false
+  readonly property bool hovered: forceHovered || (interactive && pointer.containsMouse)
   readonly property bool known: typeof value === "number" && isFinite(value)
   readonly property real fraction: known ? Math.max(0, Math.min(100, value)) / 100 : 0
   readonly property string tooltipText: tooltipOverride || ((known ? Math.round(value) + "%" : "—")
@@ -30,7 +32,8 @@ Item {
   property string accessibleText: label + " · "
     + (known ? Math.round(value) + "%" : "Unavailable")
     + (charging ? " · Charging" : muted ? " · Muted" : "")
-  readonly property color indicatorColor: (known || charging || attention) && !muted ? accent : Theme.inactive
+  readonly property color indicatorColor: dimmed ? Qt.alpha(accent, Theme.barDimmedOpacity)
+    : (known || charging || attention) && !muted ? accent : Theme.inactive
   property real displayedFraction: fraction
   Behavior on displayedFraction {
     enabled: root.known
@@ -63,7 +66,7 @@ Item {
     objectName: "dialHighlight"
     anchors.fill: parent
     radius: width / 2
-    color: root.forceHovered || (root.interactive && pointer.containsMouse)
+    color: root.hovered
       ? Qt.alpha(root.accent, Theme.barSelectionOpacity) : "transparent"
     Behavior on color { ColorAnimation { duration: 160 } }
   }
@@ -72,7 +75,7 @@ Item {
     preferredRendererType: Shape.CurveRenderer
     ShapePath {
       fillColor: "transparent"
-      strokeColor: Qt.alpha(root.indicatorColor, 0.24)
+      strokeColor: Qt.alpha(root.indicatorColor, Theme.barTrackOpacity)
       strokeWidth: 2 * Theme.barScale
       strokeStyle: root.known ? ShapePath.SolidLine : ShapePath.DashLine
       dashPattern: [1, 2]

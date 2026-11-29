@@ -15,7 +15,7 @@ BarBlock {
   property real stackedEndInset: Theme.barSize(7)
 
   // A provider with five-hour and weekly windows gets one dual-ring dial:
-  // outer ring = five hours (lavender), inner ring = week (Sky).
+  // outer ring = five hours (lavender), inner ring = week (Pink).
   component QuotaDial: BarDial {
     id: dial
     required property var source
@@ -52,11 +52,12 @@ BarBlock {
       z: 2
       compact: true
       x: dial.width - width - Theme.barSize(3)
-      y: Theme.barSize(2)
+      y: dial.height - height - Theme.barSize(2)
       color: root.accent
       labelObjectName: "resetCreditsCount"
       text: dial.resetReadFailed ? "?" : dial.resetCredits > 0 ? String(dial.resetCredits) : ""
-      // Overlay inside the dial: the counter never adds a gap or moves its countdown.
+      // Overlay at bottom-right inside the dial: clears the 12h–3h critical arc
+      // and never adds a gap or moves its countdown.
       // No second glass region, which would refract the capsule again.
       Accessible.role: Accessible.Indicator
       Accessible.name: dial.source.name + ": " + (dial.resetCredits === null

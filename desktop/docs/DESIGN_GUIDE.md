@@ -73,10 +73,11 @@ Liquid Glass reste inchangé : son rendu analytique élimine les pixels hors des
 régions de verre, donc ce voile non réfractif est désactivé dans ce mode.
 
 Les indicateurs forment une seule rangée en haut, y compris à l'intérieur
-des groupes : batteries et quotas GPT/Claude à gauche ; mises à jour, stockage,
-connectivité, luminosité, son et système à droite. Les batteries ajoutent des cadrans horizontalement. La luminosité
-précède le son. Les mises à jour et le stockage restent deux capsules autonomes
-côte à côte, avec le même espacement que les autres groupes et la marge supérieure
+des groupes : batteries et quotas GPT/Claude/Gemini à gauche ; mises à jour,
+connectivité (micro, notifications, Bluetooth, Wi-Fi), stockage, luminosité,
+son et système à droite. Les batteries ajoutent des cadrans horizontalement. La luminosité
+précède le son. Les mises à jour et le stockage restent des capsules autonomes,
+avec le même espacement que les autres groupes et la marge supérieure
 (`barTopInset`, 12 px à l'échelle actuelle). Un seul `GlassShape` appartient
 à chaque bloc, les cellules internes gardant leurs propres zones de clic et de
 molette. Date, heure et météo occupent une encoche centrée au bord inférieur de
@@ -93,9 +94,9 @@ gardent chacun leur sélection circulaire, sans teinter tout le bloc réseau.
 Le volume et la luminosité partagent leur fond, mais seule la sélection du
 cadran concerné s'allume pendant un réglage ou l'ouverture de son panneau,
 uniquement sur l'écran ciblé. Le fond du bloc commun reste inchangé.
-Les mises à jour ont un liseré permanent de leur
-couleur autour de la capsule entière, en retrait du fond avec la même marge et
-la même épaisseur que les cadrans. Il réutilise la région de verre du fond,
+Les mises à jour ont un cercle continu atténué (`barTrackOpacity`, identique à
+la piste vide d'une jauge) de leur couleur autour de la capsule entière, en
+retrait du fond avec la même marge et la même épaisseur que les cadrans. Il réutilise la région de verre du fond,
 sans contour autour de chaque icône. Les icônes et logos des blocs partagent
 la taille `barIconSize` de `Theme.js`.
 Les pastilles de workspace ont une marge compacte sur les quatre
@@ -103,8 +104,10 @@ côtés, y compris pour le workspace spécial. Leur hauteur intérieure est déd
 de la hauteur de la capsule moins deux marges, sans arrondi indépendant : les
 demi-cercles intérieur et extérieur restent ainsi concentriques aux extrémités.
 La capsule calendrier utilise une typographie compacte avec l'heure en gras. La connectivité garde son fond
-commun sans liseré global : chaque icône a un cercle complet, de même diamètre
-et épaisseur que les cadrans, sans région de verre supplémentaire.
+commun sans liseré global : micro, notifications et Bluetooth ont un cercle
+continu atténué (`barTrackOpacity`, comme la piste vide d'une jauge), et le Wi-Fi utilise un cadran (`BarDial`) dont l'anneau suit la puissance du signal
+(plein en Ethernet, piste pointillée hors connexion), de même diamètre
+et épaisseur que les cadrans voisins, sans région de verre supplémentaire.
 Les cercles et icônes de connectivité gardent leur bleu, atténué à 45 % quand
 Bluetooth est éteint, le réseau hors connexion, le micro coupé/indisponible
 ou le mode Ne pas déranger actif. Une connexion Ethernet reste pleinement
@@ -154,7 +157,8 @@ audio Bluetooth présente dans PipeWire. Il ne suffit pas de recevoir une annonc
 de batterie. La coche reste présente en pause, même si une autre sortie est celle
 par défaut ; elle n'indique pas qu'un morceau joue. `DialBadge` est partagé avec
 les compteurs de quota : tous utilisent une petite bulle compacte en surimpression
-en haut à droite du cadran. Aucun badge n'ajoute de largeur : les espaces, les
+sur le cadran (en haut à droite pour la coche audio, en bas à droite en lavande
+`usageAccent` pour les crédits de reset afin de dégager la tranche 12h–3h). Aucun badge n'ajoute de largeur : les espaces, les
 comptes à rebours et les widgets voisins ne bougent pas selon sa présence.
 La coche ne modifie ni le pourcentage du boîtier ni les alertes de batterie.
 Les propriétés PipeWire des sorties sont suivies par le tracker natif existant,
@@ -882,13 +886,12 @@ Les crédits de réinitialisation ne sont jamais consommés ; pour Claude,
 un statut de grants absent reste inconnu et renvoie à la page d'usage.
 Le compteur de resets est conservé séparément dans `snapshot.resetCredits` :
 un entier positif ou nul, et `null` si la source ne le fournit pas. Les grants
-Claude expirés ou pas encore actifs sont exclus. Un badge sur Codex et un sur le cadran Claude
-affichent les nombres strictement positifs. Gemini n'a pas de solde de resets :
+Claude expirés ou pas encore actifs sont exclus. Un badge lavande (`usageAccent`, couleur des logos) en bas à droite de Codex et du cadran Claude
+affiche les nombres strictement positifs, sans masquer le début de l'anneau (12h–3h). Gemini n'a pas de solde de resets :
 son snapshot n'a pas de `resetCredits`, ni badge ni ligne dans le libellé. Une lecture Claude en échec affiche
 `?` et une infobulle explicite ; un zéro confirmé n'affiche rien. Ces badges opaques
-restent dans les bornes de rendu du bloc, sans région de verre superposée.
-Leur largeur est réservée à côté du cadran : ils ne recouvrent ni le logo ni le
-compte à rebours, même lorsque celui-ci est absent.
+restent dans les bornes de rendu du bloc, sans région de verre superposée,
+et n'ajoutent aucune largeur ni décalage au compte à rebours.
 Ils sont informatifs et ne déclenchent aucune réinitialisation.
 
 Les quotas sont trois cadrans permanents : un quota principal Codex (la semaine
@@ -896,7 +899,7 @@ si elle existe), puis un cadran à double anneau pour Claude (tous modèles) et
 un pour Gemini. Les fenêtres sont identifiées par les données du protocole et
 non leur libellé traduit. Sur un double anneau, l'anneau extérieur est la
 fenêtre de cinq heures (lavande, `usageAccent`) et l'anneau intérieur, plus
-fin, la semaine (Sky, `usageWeekAccent`) ; le logo passe à 13 unités pour
+fin, la semaine (Pink, `usageWeekAccent`, utilisé par aucun autre widget de la barre) ; le logo passe à 13 unités pour
 dégager l'anneau intérieur. Un anneau épuisé passe en rouge.
 Les cadrans montrent le pourcentage restant. Une seule rangée présente
 GPT/Codex, Claude puis Gemini, avec à droite de chaque logo

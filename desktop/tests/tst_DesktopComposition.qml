@@ -277,7 +277,6 @@ ShellRoot {
         battery: services.power.battery, onBattery: services.power.onBattery,
         keyboards: services.power.bluetoothDevices, brightness: services.brightness.values,
         phoneName: services.power.phoneName, phoneSnapshot: services.power.phoneRelay.snapshot,
-        phoneConnected: services.power.phoneRelay.reportedConnected,
         earbudsSnapshot: services.power.earbudsData.snapshot,
         weather: services.calendar.weather.snapshot,
         claude: services.usage.claude.snapshot, codex: services.usage.codex.snapshot,
@@ -323,7 +322,6 @@ ShellRoot {
         services.power.bluetoothDevices = previous.keyboards;
         services.power.phoneName = previous.phoneName;
         services.power.phoneRelay.invalidate();
-        services.power.phoneRelay.reportedConnected = previous.phoneConnected;
         services.power.phoneRelay.snapshot = previous.phoneSnapshot;
         services.power.earbudsData.snapshot = previous.earbudsSnapshot;
         services.brightness.values = previous.brightness;
@@ -339,11 +337,15 @@ ShellRoot {
       try {
         app.coordinator.close(app.coordinator.mode);
         wait(450);
+        const expectedHeight = fixture.theme.barGroupHeight;
+        const expectedTop = fixture.theme.barTopInset;
+        const expectedReserved = expectedHeight + expectedTop;
+        const dialPitch = fixture.theme.barSize(32) + fixture.theme.barSize(4);
         fixture.stage = "bar geometry: " + JSON.stringify({top: bar.reservedTop,
           capsuleTop: bar.capsuleTopInset, capsuleY: bar.capsule.y,
           messengerTop: bar.capsule.messengerHost.barTop});
-        compare(bar.reservedTop, 58);
-        compare(bar.capsuleTopInset, 13);
+        compare(bar.reservedTop, expectedReserved);
+        compare(bar.capsuleTopInset, expectedTop);
         compare(bar.capsule.y, bar.capsuleTopInset);
         compare(bar.capsule.messengerHost.barTop, bar.capsuleTopInset);
         compare(bar.capsule.messengerHost.workAreaTop, bar.reservedTop);
@@ -354,19 +356,19 @@ ShellRoot {
         verify(notch.attachedToBottom); verify(!notch.attachedToTop);
         fuzzyCompare(notch.mapToItem(bar.contentItem, notch.width / 2, 0).x, bar.width / 2, 0.5);
         fuzzyCompare(bar.capsule.mapToItem(bar.contentItem, bar.capsule.width / 2, 0).x, bar.width / 2, 0.5);
-        compare(bar.capsule.height, 45);
+        compare(bar.capsule.height, expectedHeight);
         compare(bar.capsule.y + bar.capsule.height, bar.reservedTop);
         const blocks = ["systemBlock", "batteryBlock", "connectivityBlock", "levelsBlock", "usageBlock"]
           .map(name => findChild(bar.contentItem, name));
         for (const block of blocks) {
           fixture.stage = "block geometry: " + (block ? block.objectName + " " + block.width + "x" + block.height : "missing");
           verify(block !== null); verify(block.visible);
-          compare(block.height, 45);
+          compare(block.height, expectedHeight);
           compare(bar.capsule.height, block.height, "All compact widgets share one row");
-          compare(block.mapToItem(bar.contentItem, 0, 0).y, 13);
+          compare(block.mapToItem(bar.contentItem, 0, 0).y, expectedTop);
         }
         const cellGroups = [["systemPill", "memoryPill", "gpuPill", "vramPill"], ["batteryPill", "keyboardBatteryPill"],
-          ["bluetoothPill", "wifiPill", "microphonePill", "doNotDisturbPill"],
+          ["microphonePill", "doNotDisturbPill", "bluetoothPill", "wifiPill"],
           ["brightnessPill", "volumePill"], ["gptUsageDial", "claudeUsageDial", "geminiUsageDial"]];
         for (let group = 0; group < cellGroups.length; ++group) {
           const block = blocks[group];
@@ -387,17 +389,17 @@ ShellRoot {
               fuzzyCompare(caption.y + countdown.height / 2, center.y, 0.5);
               compare(cell.scale, 1);
               compare(cell.width, findChild(bar.contentItem, "systemPill").width);
-              if (index === 0) fuzzyCompare(center.x, 22.5, 0.5);
+              if (index === 0) fuzzyCompare(center.x, expectedHeight / 2, 0.5);
               else {
                 const previous = findChild(block, cellGroups[group][index - 1]).parent;
                 verify(cell.mapToItem(block, 0, 0).x >=
                   previous.mapToItem(block, previous.width, 0).x + fixture.theme.barSize(4));
               }
-              fuzzyCompare(center.y, 22.5, 0.01);
+              fuzzyCompare(center.y, expectedHeight / 2, 0.01);
               continue;
             }
-            compare(center.x, 22.5 + index * 45);
-            compare(center.y, 22.5);
+            compare(center.x, expectedHeight / 2 + index * dialPitch);
+            compare(center.y, expectedHeight / 2);
           }
         }
         fixture.stage = "group accents and live readings";
@@ -431,19 +433,22 @@ ShellRoot {
         for (let i = 1; i < children.length; ++i)
           compare(children[i].x - children[i - 1].x - children[i - 1].width, row.spacing);
         compare(row.mapToItem(bar.contentItem, 0, 0).x, 10);
-        compare(row.y, 13);
+        compare(row.y, expectedTop);
         compare(row.spacing, row.y, "Group gaps match the top margin");
         const right = findChild(bar.contentItem, "topRightBarModules");
         compare(Array.from(right.children).filter(item => item.visible && item.width > 0)
-          .map(item => item.objectName).join(","), "updatesStorageRow,connectivityBlock,levelsBlock,systemBlock");
+          .map(item => item.objectName).join(","), "updatesPill,connectivityBlock,storageBlock,levelsBlock,systemBlock");
         fuzzyCompare(right.mapToItem(bar.contentItem, right.width, 0).x, bar.width - 10, 0.5);
         compare(right.y, row.y);
         compare(right.spacing, row.spacing);
-        const updates = findChild(right, "updatesPill"), storage = findChild(right, "storageBlock");
-        compare(updates.parent, storage.parent);
-        compare(updates.y, storage.y);
-        compare(storage.x - updates.x - updates.width, row.y);
-        compare(storage.parent.height, 45);
+        const updates = findChild(right, "updatesPill"), connectivity = findChild(right, "connectivityBlock");
+        const storage = findChild(right, "storageBlock"), levels = findChild(right, "levelsBlock");
+        compare(updates.parent, right);
+        compare(storage.parent, right);
+        compare(connectivity.x - updates.x - updates.width, row.y);
+        compare(storage.x - connectivity.x - connectivity.width, row.y);
+        compare(levels.x - storage.x - storage.width, row.y);
+        compare(storage.height, expectedHeight);
         compare(row.y + row.height, bar.reservedTop);
         app.services.system.cpuUsage = 100; app.services.system.memoryUsage = 100;
         app.services.system.gpuText = "100%"; app.services.system.diskUsage = 100;
@@ -452,7 +457,7 @@ ShellRoot {
         for (const mode of ["workspaces", "system", "calendar"]) {
           app.coordinator.open(mode, bar.monitorName);
           wait(450);
-          compare(bar.reservedTop, 58);
+          compare(bar.reservedTop, expectedReserved);
           if (mode !== "workspaces") compare(bar.capsule.width, 340);
           verifyNonOverlappingSurfaces(bar, surfaces);
         }
@@ -462,24 +467,28 @@ ShellRoot {
       tryVerify(() => app.bars.length > 0 && app.bars[0].monitorName !== "");
       const bar = app.bars[0], restore = fictionalReadings(bar);
       const battery = findChild(bar.contentItem, "batteryBlock");
+      const expectedHeight = fixture.theme.barGroupHeight;
+      const expectedReserved = expectedHeight + fixture.theme.barTopInset;
+      const sixDialWidth = 6 * fixture.theme.barSize(32) + 5 * fixture.theme.barSize(4)
+        + (expectedHeight - fixture.theme.barSize(32));
       try {
         app.coordinator.close(app.coordinator.mode);
         app.coordinator.messenger.hide();
         wait(450);
-        compare(battery.height, 45);
+        compare(battery.height, expectedHeight);
         const keyboards = app.services.power.bluetoothDevices;
         app.services.power.bluetoothDevices = Array.from({length: 5}, (_, index) =>
           Object.assign({}, keyboards[0], {address: "00:00:00:00:00:0" + index}));
-        tryCompare(battery, "width", 270);
-        compare(battery.height, 45);
-        compare(bar.reservedTop, 58);
+        tryCompare(battery, "width", sixDialWidth);
+        compare(battery.height, expectedHeight);
+        compare(bar.reservedTop, expectedReserved);
         wait(20);
         verifyNonOverlappingSurfaces(bar, [findChild(bar.contentItem, "topLeftBarModules"),
           findChild(bar.contentItem, "topRightBarModules"), findChild(bar.contentItem, "calendarNotch"), bar.capsule]);
         app.services.power.bluetoothDevices = [];
-        tryCompare(battery, "height", 45);
-        tryCompare(battery, "width", 45);
-        tryCompare(bar, "reservedTop", 58);
+        tryCompare(battery, "height", expectedHeight);
+        tryCompare(battery, "width", expectedHeight);
+        tryCompare(bar, "reservedTop", expectedReserved);
       } finally { restore(); }
     }
     function test_system_dials_keep_unknown_distinct_from_zero() {
@@ -801,7 +810,7 @@ ShellRoot {
           tooltipCapture.running = true;
           tryCompare(fixture, "tooltipCaptureExit", 0, 3000);
         }
-        compare(bar.reservedTop, 58);
+        compare(bar.reservedTop, fixture.theme.barGroupHeight + fixture.theme.barTopInset);
       } finally {
         mouseMove(bar.contentItem, bar.contentItem.width / 2, 100);
         previewAudio.muted = false;
@@ -819,17 +828,18 @@ ShellRoot {
         const firstCenter = first.mapToItem(block, first.width / 2, first.height / 2);
         const lastCenter = last.mapToItem(block, last.width / 2, last.height / 2);
         fixture.stage += " " + JSON.stringify({firstCenter, lastCenter, width: block.width, height: block.height});
-        compare(firstCenter.x, 22.5);
-        compare(firstCenter.y, 22.5);
-        compare(lastCenter.x, block.width - 22.5);
-        compare(lastCenter.y, block.height - 22.5);
+        const half = fixture.theme.barGroupHeight / 2;
+        compare(firstCenter.x, half);
+        compare(firstCenter.y, half);
+        compare(lastCenter.x, block.width - half);
+        compare(lastCenter.y, block.height - half);
         if (first === last) compare(block.width, block.height);
       }
       try {
         wait(50);
         verifyEnds("storageBlock", "storagePill", "storagePill");
         verifyEnds("systemBlock", "systemPill", "vramPill");
-        verifyEnds("connectivityBlock", "bluetoothPill", "doNotDisturbPill");
+        verifyEnds("connectivityBlock", "microphonePill", "wifiPill");
         verifyEnds("batteryBlock", "batteryPill", "keyboardBatteryPill");
         verifyEnds("levelsBlock", "brightnessPill", "volumePill");
         const keyboards = app.services.power.bluetoothDevices;
@@ -848,8 +858,8 @@ ShellRoot {
       try {
         wait(50);
         for (const [name, iconName] of [
-            ["updatesPill", "pill-icon"], ["bluetoothPill", "barCellIcon"], ["wifiPill", "barCellIcon"],
-            ["microphonePill", "barCellIcon"], ["doNotDisturbPill", "barCellIcon"],
+            ["updatesPill", "pill-icon"], ["microphonePill", "barCellIcon"], ["doNotDisturbPill", "barCellIcon"],
+            ["bluetoothPill", "barCellIcon"], ["wifiPill", "dialIcon"],
             ["storagePill", "dialIcon"], ["batteryPill", "dialIcon"], ["keyboardBatteryPill", "dialIcon"],
             ["volumePill", "dialIcon"], ["brightnessPill", "dialIcon"], ["systemPill", "dialIcon"],
             ["memoryPill", "dialIcon"], ["gpuPill", "dialIcon"], ["vramPill", "dialIcon"],
@@ -865,6 +875,8 @@ ShellRoot {
         for (const [name, outlineName] of [["updatesPill", "pill-outline"]]) {
           const block = findChild(bar.contentItem, name), outline = findChild(block, outlineName);
           verify(outline.visible);
+          verify(block.fadedOutline);
+          compare(outline.border.color, Qt.alpha(block.accent, fixture.theme.barTrackOpacity));
           fuzzyCompare(outline.x, fixture.theme.barOutlineInset(), 0.001);
           fuzzyCompare(outline.y, fixture.theme.barOutlineInset(), 0.001);
           fuzzyCompare(outline.width, block.width - 2 * outline.x, 0.001);
@@ -875,12 +887,13 @@ ShellRoot {
         const connectivity = findChild(bar.contentItem, "connectivityBlock");
         fixture.stage = "connectivity has no shared outline";
         verify(!findChild(connectivity, "barBlockOutline").visible);
-        for (const name of ["bluetoothPill", "wifiPill", "microphonePill", "doNotDisturbPill"]) {
+        for (const name of ["microphonePill", "doNotDisturbPill", "bluetoothPill"]) {
           const cell = findChild(connectivity, name), ring = findChild(cell, "barCellOutline");
           fixture.stage = "connectivity ring " + name + ": " + JSON.stringify({x: ring.x, y: ring.y,
             width: ring.width, height: ring.height, radius: ring.radius, stroke: ring.border.width,
-            cellWidth: cell.width, cellHeight: cell.height});
+            faded: cell.fadedOutline, cellWidth: cell.width, cellHeight: cell.height});
           verify(ring.visible);
+          verify(cell.fadedOutline);
           fuzzyCompare(ring.width, 28 * fixture.theme.barScale, 0.001);
           compare(ring.height, ring.width);
           compare(ring.radius, ring.width / 2);
@@ -888,10 +901,15 @@ ShellRoot {
           fuzzyCompare(ring.y + ring.height / 2, cell.height / 2, 0.001);
           fuzzyCompare(ring.border.width, fixture.theme.barOutlineWidth, 0.001);
         }
+        const wifiDial = findChild(connectivity, "wifiPill");
+        verify(findChild(wifiDial, "dialLevelArc") !== null);
+        compare(wifiDial.width, fixture.theme.barSize(32));
+        compare(wifiDial.height, fixture.theme.barSize(32));
         for (const name of ["timePill", "datePill", "weatherPill"]) {
           const cell = findChild(bar.contentItem, name), label = findChild(cell, "notchLabel");
           fixture.stage = "calendar label " + name + ": " + label.font.pixelSize;
-          compare(label.font.pixelSize, name === "timePill" ? 18 : name === "weatherPill" ? 15 : 14);
+          compare(label.font.pixelSize, name === "timePill" ? fixture.theme.barSize(14.4)
+            : name === "weatherPill" ? fixture.theme.barSize(12) : fixture.theme.barSize(11.2));
           compare(label.font.bold, name === "timePill");
           verify(findChild(cell, "barCellOutline") === null);
         }
@@ -934,19 +952,20 @@ ShellRoot {
           bar.width / 2, 0.5);
         fuzzyCompare(notch.mapToItem(bar.contentItem, notch.width / 2, 0).x, bar.width / 2, 0.5);
         compare(notch.mapToItem(bar.contentItem, 0, notch.height).y, bar.height);
-        compare(bar.reservedTop, 58, "The bottom notch adds no reserved space");
+        compare(bar.reservedTop, fixture.theme.barGroupHeight + fixture.theme.barTopInset, "The bottom notch adds no reserved space");
       }
     }
     function test_connectivity_selects_individual_circles() {
       tryVerify(() => app.bars.length > 0 && app.bars[0].monitorName !== "");
       const bar = app.bars[0], block = findChild(bar.contentItem, "connectivityBlock");
-      const cells = ["bluetoothPill", "wifiPill", "microphonePill", "doNotDisturbPill"].map(name => findChild(block, name));
+      const cells = ["microphonePill", "doNotDisturbPill", "bluetoothPill", "wifiPill"].map(name => findChild(block, name));
       try {
         app.coordinator.close(app.coordinator.mode);
         verify(block.circularContent); verify(!block.interactive);
         for (const cell of cells) {
-          const highlight = findChild(cell, "barCellHighlight");
-          verify(cell.circular); compare(cell.width, fixture.theme.barSize(32)); compare(cell.height, fixture.theme.barSize(32));
+          const highlight = findChild(cell, "barCellHighlight") || findChild(cell, "dialHighlight");
+          if (cell.objectName !== "wifiPill") verify(cell.circular);
+          compare(cell.width, fixture.theme.barSize(32)); compare(cell.height, fixture.theme.barSize(32));
           compare(highlight.radius, cell.height / 2);
           mouseMove(cell, 16, 16);
           tryCompare(cell, "hovered", true); verify(!block.hovered);
@@ -954,7 +973,7 @@ ShellRoot {
         }
         app.coordinator.open("wifi", bar.monitorName);
         mouseMove(bar.contentItem, bar.contentItem.width / 2, 100);
-        verify(cells[1].hovered); verify(!cells[0].hovered); verify(!block.hovered);
+        verify(cells[3].hovered); verify(!cells[2].hovered); verify(!block.hovered);
       } finally {
         app.coordinator.close(app.coordinator.mode);
         mouseMove(bar.contentItem, bar.contentItem.width / 2, 100);
@@ -973,15 +992,35 @@ ShellRoot {
         const ring = findChild(cell, "barCellOutline");
         compare(cell.dimmed, dimmed); compare(cell.iconName, iconName);
         const color = dimmed ? Qt.alpha(cell.accent, fixture.theme.barDimmedOpacity) : cell.accent;
-        compare(icon.color, color); compare(ring.border.color, color);
-        verify(cell.visible && cell.interactive && ring.visible);
+        const ringColor = Qt.alpha(color, fixture.theme.barTrackOpacity);
+        compare(icon.color, color); compare(ring.border.color, ringColor);
+        verify(cell.visible && cell.interactive && ring.visible && cell.fadedOutline);
         compare(cell.width, fixture.theme.barSize(32));
         compare(cell.height, fixture.theme.barSize(32));
         cell.forceHovered = true;
         tryCompare(findChild(cell, "barCellHighlight"), "color",
           Qt.alpha(cell.accent, fixture.theme.barSelectionOpacity));
-        compare(icon.color, color); compare(ring.border.color, color);
+        compare(icon.color, color); compare(ring.border.color, ringColor);
         cell.forceHovered = false;
+      }
+      function checkWifi(dimmed, iconName, expectedValue, expectedTooltip) {
+        fixture.stage = "connectivity wifi state: " + iconName + ", dimmed=" + dimmed + ", value=" + expectedValue;
+        const dial = findChild(bar.contentItem, "wifiPill"), icon = findChild(dial, "dialIcon");
+        compare(dial.dimmed, dimmed); compare(dial.iconName, iconName);
+        compare(dial.known, expectedValue !== null);
+        compare(dial.value, expectedValue);
+        compare(dial.fraction, expectedValue === null ? 0 : expectedValue / 100);
+        compare(dial.tooltipText, expectedTooltip);
+        const color = dimmed ? Qt.alpha(dial.accent, fixture.theme.barDimmedOpacity) : dial.accent;
+        compare(icon.color, color);
+        verify(dial.visible && dial.interactive);
+        compare(dial.width, fixture.theme.barSize(32));
+        compare(dial.height, fixture.theme.barSize(32));
+        dial.forceHovered = true;
+        tryCompare(findChild(dial, "dialHighlight"), "color",
+          Qt.alpha(dial.accent, fixture.theme.barSelectionOpacity));
+        compare(icon.color, color);
+        dial.forceHovered = false;
       }
       function wifiDevice(connected, strength) {
         return {type: DeviceType.Wifi, networks: {values: [{name: "Preview", connected: connected,
@@ -1005,19 +1044,19 @@ ShellRoot {
         check("bluetoothPill", true, "bluetooth-off");
 
         services.network.wifiEnabled = false; services.network.devices = [];
-        check("wifiPill", true, "wifi-off");
+        checkWifi(true, "wifi-off", null, "—");
         services.network.wifiEnabled = true;
         services.network.devices = [wifiDevice(false, 0.9)];
-        check("wifiPill", true, "wifi-off");
+        checkWifi(true, "wifi-off", null, "—");
         services.network.devices = [wifiDevice(true, 0.9)];
-        check("wifiPill", false, "wifi");
+        checkWifi(false, "wifi", 90, "90%");
         services.network.devices = [wifiDevice(true, 0.1)];
-        check("wifiPill", false, "wifi-zero");
+        checkWifi(false, "wifi-zero", 10, "10%");
         services.network.wifiEnabled = false;
         services.network.devices = [{type: DeviceType.Wired, name: "eth-preview", connected: true}];
-        check("wifiPill", false, "ethernet-port");
+        checkWifi(false, "ethernet-port", 100, "Ethernet");
         services.network.devices = [];
-        check("wifiPill", true, "wifi-off");
+        checkWifi(true, "wifi-off", null, "—");
 
         previewAudio.microphoneAvailable = true; previewAudio.microphoneMuted = false;
         check("microphonePill", false, "mic");
@@ -1168,14 +1207,14 @@ ShellRoot {
           compare(capsule.targetHeight, bar.blockHeight);
           tryCompare(capsule, "height", bar.blockHeight, 1000);
           compare(capsule.y, bar.capsuleTopInset);
-          compare(capsule.radius, 22.5);
+          compare(capsule.radius, Math.min(bar.blockHeight / 2, fixture.theme.barSize(18)));
           verify(capsule.width <= 340);
         }
-        compare(findChild(capsule, "voiceDictationIndicator").implicitHeight, 45);
+        compare(findChild(capsule, "voiceDictationIndicator").implicitHeight, bar.blockHeight);
         compare(capsule.panelWidth, 340, "Keep the detailed panels within the compact width limit");
         for (const mode of ["calendar", "system", "storage", "audio"]) {
           app.coordinator.open(mode, bar.monitorName);
-          verify(capsule.targetHeight > 45);
+          verify(capsule.targetHeight > bar.blockHeight);
           compare(capsule.maximumWidth, 340);
         }
       } finally { app.coordinator.close(app.coordinator.mode); }

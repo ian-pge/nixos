@@ -204,37 +204,17 @@ PanelWindow {
     opacity: window.entered ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: 240 } }
 
-    Row {
-      objectName: "updatesStorageRow"
-      spacing: window.barTopInset
-      Pill {
-        objectName: "updatesPill"
-        outlined: true
-        iconOnly: true
-        iconName: services.updates.displayedIcon
-        accent: Theme.sideUpdates
-        forceHovered: coordinator.isOpen("updates", window.monitorName)
-        interactive: true
-        onLeftClicked: coordinator.toggle("updates", window.monitorName)
-        onRightClicked: services.updates.forceStatus()
-      }
-
-      BarBlock {
-        objectName: "storageBlock"
-        circularContent: true
-        accent: Theme.sideSystem
-        forceHovered: coordinator.isOpen("storage", window.monitorName)
-        BarDial {
-          objectName: "storagePill"
-          iconName: "hard-drive"
-          label: "Storage used"
-          value: services.system.diskUsage
-          accent: Theme.sideSystem
-          forceHovered: coordinator.isOpen("storage", window.monitorName)
-          interactive: true
-          onLeftClicked: coordinator.toggle("storage", window.monitorName)
-        }
-      }
+    Pill {
+      objectName: "updatesPill"
+      outlined: true
+      fadedOutline: true
+      iconOnly: true
+      iconName: services.updates.displayedIcon
+      accent: Theme.sideUpdates
+      forceHovered: coordinator.isOpen("updates", window.monitorName)
+      interactive: true
+      onLeftClicked: coordinator.toggle("updates", window.monitorName)
+      onRightClicked: services.updates.forceStatus()
     }
 
     BarBlock {
@@ -245,32 +225,9 @@ PanelWindow {
       Row {
         spacing: Theme.barSize(4)
         BarCell {
-          objectName: "bluetoothPill"
-          outlined: true
-          iconOnly: true
-          circular: true
-          iconName: services.bluetooth.powered ? "bluetooth" : "bluetooth-off"
-          dimmed: !services.bluetooth.powered
-          accent: connectivityBlock.accent
-          forceHovered: coordinator.isOpen("bluetooth", window.monitorName)
-          interactive: true
-          onLeftClicked: coordinator.toggle("bluetooth", window.monitorName)
-        }
-        BarCell {
-          objectName: "wifiPill"
-          outlined: true
-          iconOnly: true
-          circular: true
-          iconName: services.network.icon()
-          dimmed: services.network.type !== "wifi" && services.network.type !== "ethernet"
-          accent: connectivityBlock.accent
-          forceHovered: coordinator.isOpen("wifi", window.monitorName)
-          interactive: true
-          onLeftClicked: coordinator.toggle("wifi", window.monitorName)
-        }
-        BarCell {
           objectName: "microphonePill"
           outlined: true
+          fadedOutline: true
           iconOnly: true
           circular: true
           iconName: !services.audio.microphoneAvailable || services.audio.microphoneMuted ? "mic-off" : "mic"
@@ -287,6 +244,7 @@ PanelWindow {
         BarCell {
           objectName: "doNotDisturbPill"
           outlined: true
+          fadedOutline: true
           iconOnly: true
           circular: true
           iconName: services.notifications.doNotDisturb ? "bell-off" : "bell"
@@ -300,6 +258,50 @@ PanelWindow {
             "hyprctl", "eval", "quickshell_toggle_internal_keyboard()"
           ])
         }
+        BarCell {
+          objectName: "bluetoothPill"
+          outlined: true
+          fadedOutline: true
+          iconOnly: true
+          circular: true
+          iconName: services.bluetooth.powered ? "bluetooth" : "bluetooth-off"
+          dimmed: !services.bluetooth.powered
+          accent: connectivityBlock.accent
+          forceHovered: coordinator.isOpen("bluetooth", window.monitorName)
+          interactive: true
+          onLeftClicked: coordinator.toggle("bluetooth", window.monitorName)
+        }
+        BarDial {
+          objectName: "wifiPill"
+          readonly property bool connected: services.network.type === "wifi"
+            || services.network.type === "ethernet"
+          iconName: services.network.icon()
+          label: services.network.type === "ethernet" ? "Ethernet" : "Wi-Fi"
+          value: connected ? services.network.strength : null
+          dimmed: !connected
+          tooltipOverride: services.network.type === "ethernet" ? "Ethernet" : ""
+          accent: connectivityBlock.accent
+          forceHovered: coordinator.isOpen("wifi", window.monitorName)
+          interactive: true
+          onLeftClicked: coordinator.toggle("wifi", window.monitorName)
+        }
+      }
+    }
+
+    BarBlock {
+      objectName: "storageBlock"
+      circularContent: true
+      accent: Theme.sideSystem
+      forceHovered: coordinator.isOpen("storage", window.monitorName)
+      BarDial {
+        objectName: "storagePill"
+        iconName: "hard-drive"
+        label: "Storage used"
+        value: services.system.diskUsage
+        accent: Theme.sideSystem
+        forceHovered: coordinator.isOpen("storage", window.monitorName)
+        interactive: true
+        onLeftClicked: coordinator.toggle("storage", window.monitorName)
       }
     }
 

@@ -12,6 +12,7 @@ var barTopInset = barSize(10);
 // Match the outer edge of a dial (radius 13 + half its 2 px stroke).
 var barOutlineWidth = 2 * barScale;
 function barOutlineInset() { return (barSize(36) - 28 * barScale) / 2; }
+var barTrackOpacity = 0.24;
 var barSelectionOpacity = 0.16;
 var barDimmedOpacity = 0.45;
 function barSelectionInset() { return (barSize(36) - barSize(32)) / 2; }
@@ -66,7 +67,7 @@ var sideDate = "#8bd5ca";
 var sideTime = "#ed8796";
 // Persistent plan-limit dials share the same accent.
 var usageAccent = "#b7bdf8";
-var usageWeekAccent = "#91d7e3"; // Sky: weekly inner ring and its countdown
+var usageWeekAccent = pink; // Weekly inner ring and its countdown; no other bar widget uses Pink
 var keyboardSystem = "#a6da95";
 
 // Messenger typography is independent from the compact top-bar widgets.

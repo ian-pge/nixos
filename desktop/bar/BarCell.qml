@@ -19,6 +19,7 @@ Item {
   property bool iconOnly: false
   property bool circular: false
   property bool outlined: false
+  property bool fadedOutline: false
   readonly property bool hovered: forceHovered || (interactive && pointer.containsMouse)
 
   signal leftClicked()
@@ -47,7 +48,7 @@ Item {
     visible: root.outlined
     color: "transparent"
     border.width: Theme.barOutlineWidth
-    border.color: root.contentColor
+    border.color: root.fadedOutline ? Qt.alpha(root.contentColor, Theme.barTrackOpacity) : root.contentColor
   }
   Row {
     id: content

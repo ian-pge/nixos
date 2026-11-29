@@ -13,6 +13,7 @@ Item {
   property bool trailingInactive: false
   property color accent: Theme.foreground
   property bool outlined: false
+  property bool fadedOutline: false
   property string leftCommand: ""
   property string rightCommand: ""
   property string wheelUpCommand: ""
@@ -103,7 +104,7 @@ Item {
     radius: height / 2
     color: "transparent"
     border.width: Theme.barOutlineWidth
-    border.color: root.accent
+    border.color: root.fadedOutline ? Qt.alpha(root.accent, Theme.barTrackOpacity) : root.accent
   }
 
   // The full capsule remains clickable, including the selection's outer margin.
