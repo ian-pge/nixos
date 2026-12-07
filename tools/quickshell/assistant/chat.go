@@ -1,14 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"html"
-	"io"
-	"net"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,40 +11,66 @@ import (
 	"unicode"
 )
 
-// The local model, served by Ollama (system/ollama.nix). Correction and GPU
-// unloading talk to Ollama directly; conversations go through pi.
+// The local Ollama model used by Qwen spelling correction.
 const model = "huihui_ai/qwen3.5-abliterated:9b"
 const pageSize = 50
 
 type conversationSpec struct {
-	Key, Model, Tools, Prompt string
-	Local                     bool
-	// Told where the user's screenshots are, to look at them when asked.
-	Screenshots bool
-	// Thinking levels offered in the chat, from the lowest; the first of
-	// DefaultThinking applies until the user picks another.
-	ThinkingLevels  []string
-	DefaultThinking string
+	Key, Title, Model, Mode, ThinkingConfigID string
+	ThinkingLevels                            []string
+	ThinkingModels                            map[string]string
+	DefaultThinking                           string
 }
 
-// Qwen is always read-only. OpenAI may act on the whole computer with the
-// user's own permissions: pi does not ask before each tool call.
-var conversationKeys = []string{"qwen", "openai"}
+func (s conversationSpec) modelForThinking(level string) string {
+	if m := s.ThinkingModels[level]; m != "" {
+		return m
+	}
+	return s.Model
+}
+
+var conversationKeys = []string{"gemini"}
 var specs = map[string]conversationSpec{
-	"qwen": {Key: "qwen", Model: "ollama/" + model, Tools: "read,grep,find,ls", Local: true,
-		ThinkingLevels: []string{"off", "high"}, DefaultThinking: "off",
-		Prompt: "You are Qwen, running locally in the user's Quickshell desktop chat. Your working directory is the file system root (/), and the user's home is $HOME. You can read files anywhere and list or search the file system, but you cannot modify anything or run commands. Respond in the user's language, clearly and concisely."},
-	"openai": {Key: "openai", Model: "openai-codex/gpt-6.1-sol", Tools: "read,bash,edit,write,grep,find,ls",
-		ThinkingLevels: []string{"low", "medium", "high", "xhigh"}, DefaultThinking: "medium", Screenshots: true,
-		Prompt: "You are running in the user's Quickshell desktop chat on their NixOS computer, with full access through your tools. Your working directory is the file system root (/), and the user's home is $HOME. Respond in the user's language, clearly and concisely."},
+	"gemini": {
+		Key:   "gemini",
+		Title: "Gemini",
+		Model: "gemini-4-hydrogen",
+		// Not "auto": that mode runs commands in Antigravity's bwrap sandbox, which
+		// often fails right after the server starts. Here commands run directly;
+		// the permission rules (command(*), mcp(…)) answer the requests.
+		Mode:             "accept-edits",
+		ThinkingConfigID: "thought_level",
+		ThinkingLevels:   []string{"low", "xhigh"},
+		ThinkingModels: map[string]string{
+			"low":   "gemini-4-hydrogen",
+			"xhigh": "gemini-4-neon",
+		},
+		DefaultThinking: "low",
+	},
 }
 
 type chatMessage struct {
-	ID        string `json:"id"`
-	Role      string `json:"role"`
-	Content   string `json:"content"`
-	Timestamp string `json:"timestamp"`
-	State     string `json:"state,omitempty"`
+	ID         string     `json:"id"`
+	Role       string     `json:"role"`
+	Content    string     `json:"content"`
+	Thought    string     `json:"thought,omitempty"`
+	Images     []string   `json:"images,omitempty"` // the user's pasted images
+	Steps      []chatStep `json:"steps,omitempty"`
+	DurationMs int64      `json:"durationMs,omitempty"`
+	Timestamp  string     `json:"timestamp"`
+	State      string     `json:"state,omitempty"`
+}
+
+// One line of the activity list above a reply: a tool call, or a comment the
+// agent wrote before calling a tool. Kind picks the icon and color (terminal,
+// read, edit, search, web, browser, image, plan, agent, question, mail,
+// calendar, tasks, tool, note); Detail is the exact command
+// or arguments, shown on demand. Status is running, done, failed or stopped.
+type chatStep struct {
+	Kind    string `json:"kind"`
+	Summary string `json:"summary"`
+	Detail  string `json:"detail,omitempty"`
+	Status  string `json:"status"`
 }
 
 func (m chatMessage) displayText() string {
@@ -72,6 +93,10 @@ func (m chatMessage) displayText() string {
 }
 
 func (m chatMessage) display() object {
+	return m.displayForRun(nil)
+}
+
+func (m chatMessage) displayForRun(run *agentRun) object {
 	text := m.displayText()
 	// The QML view renders one HTML format: Goldmark output for replies and
 	// escaped literal text for the user's own messages.
@@ -79,16 +104,60 @@ func (m chatMessage) display() object {
 	if m.Role != "assistant" {
 		rendered = `<p style="white-space:pre-wrap">` + strings.ReplaceAll(html.EscapeString(text), "\n", "<br/>") + `</p>`
 	}
-	// Thinking: the agent works but no reply text is streaming yet. The live
-	// run refines this between messages and during tool calls.
-	return object{"id": m.ID, "role": m.Role, "isSender": m.Role == "user", "timestamp": m.Timestamp,
-		"text": text, "html": rendered, "state": m.State,
-		"thinking": m.Role == "assistant" && m.State == "generating" && strings.TrimSpace(m.Content) == ""}
+	// Committed tool calls and earlier comments can fill the bubble while
+	// the agent is waiting. Use the same live state when reopening the panel.
+	current := m.Content
+	var perm object
+	activity := ""
+	if run != nil && m.ID == run.replyID {
+		current = run.current
+		perm = run.permission.display()
+		activity = run.activity()
+	}
+	item := object{
+		"id":        m.ID,
+		"role":      m.Role,
+		"isSender":  m.Role == "user",
+		"timestamp": m.Timestamp,
+		"text":      text,
+		"html":      rendered,
+		"state":     m.State,
+		"thinking":  m.Role == "assistant" && m.State == "generating" && strings.TrimSpace(current) == "" && perm == nil,
+	}
+	if perm != nil {
+		item["permission"] = perm
+	}
+	if m.Role == "user" && len(m.Images) > 0 {
+		urls := make([]string, len(m.Images))
+		for i, path := range m.Images {
+			urls[i] = fileURL(path)
+		}
+		item["images"] = urls
+	}
+	if m.Role == "assistant" {
+		if images := markdownImages(m.Content); len(images) > 0 {
+			item["images"] = images
+		}
+		if len(m.Steps) > 0 {
+			item["steps"] = m.Steps
+		}
+		if m.DurationMs > 0 {
+			item["durationMs"] = m.DurationMs
+		}
+		if activity != "" && m.State == "generating" {
+			item["activity"] = activity
+		}
+	}
+	if thought := strings.TrimSpace(m.Thought); thought != "" && m.Role == "assistant" {
+		item["thought"] = thought
+		item["thoughtHtml"] = renderMarkdown(thought)
+	}
+	return item
 }
 
 func conversationKey(key string) (string, error) {
 	if key == "" {
-		return "qwen", nil
+		return conversationKeys[0], nil
 	}
 	if _, ok := specs[key]; !ok {
 		return "", fail("invalid_params", "Unknown conversation.")
@@ -107,9 +176,14 @@ func (b *backend) runtime(key string) *conversationRuntime {
 
 func (b *backend) metadataLocked(key string) object {
 	r := b.runtime(key)
-	return object{"conversation": key, "revision": b.revision, "resetRevision": r.resetRevision,
-		"generating": r.run != nil, "unloading": specs[key].Local && b.unloading,
-		"thinkingLevel": b.thinkingLevelLocked(key), "thinkingLevels": specs[key].ThinkingLevels}
+	return object{
+		"conversation":   key,
+		"revision":       b.revision,
+		"resetRevision":  r.resetRevision,
+		"generating":     r.run != nil,
+		"thinkingLevel":  b.thinkingLevelLocked(key),
+		"thinkingLevels": specs[key].ThinkingLevels,
+	}
 }
 
 func (b *backend) snapshotLocked(key string) object {
@@ -135,11 +209,18 @@ func (b *backend) pageLocked(key, cursor string) (any, error) {
 	}
 	start := max(0, end-pageSize)
 	items := make([]object, 0, end-start)
+	runtime := b.runtime(key)
 	for _, m := range rows[start:end] {
-		items = append(items, m.display())
+		items = append(items, m.displayForRun(runtime.run))
 	}
-	return object{"conversation": key, "items": items, "hasMore": start > 0, "oldestCursor": strconv.Itoa(start),
-		"revision": b.revision, "resetRevision": b.runtime(key).resetRevision}, nil
+	return object{
+		"conversation":  key,
+		"items":         items,
+		"hasMore":       start > 0,
+		"oldestCursor":  strconv.Itoa(start),
+		"revision":      b.revision,
+		"resetRevision": runtime.resetRevision,
+	}, nil
 }
 
 // Case- and accent-insensitive: every word of the query must appear.
@@ -187,118 +268,63 @@ func (b *backend) searchLocked(key, query string) object {
 	return object{"ids": ids}
 }
 
-// Reset clears the displayed history and starts a new pi session, so the
+// Reset clears the displayed history and starts a fresh ACP session, so the
 // model context is empty too. The unsent draft is kept.
 func (b *backend) reset(key string) (any, error) {
 	b.mu.Lock()
-	if specs[key].Local && b.unloading {
-		b.mu.Unlock()
-		return nil, fail("busy", "Wait for Qwen to finish unloading.")
-	}
 	c := b.state.Conversations[key]
 	before, session := c.Messages, c.SessionID
-	c.Messages, c.SessionID = []chatMessage{}, newSessionID()
+	c.Messages, c.SessionID = []chatMessage{}, ""
 	if err := b.persistLocked(); err != nil {
 		c.Messages, c.SessionID = before, session
 		b.mu.Unlock()
 		return nil, fail("storage", "Could not reset the conversation.")
 	}
 	r := b.runtime(key)
-	agent := r.agent
-	r.agent, r.run = nil, nil
+	client := r.client
+	if r.run != nil {
+		if r.run.permission != nil {
+			r.run.permission.decide("")
+			r.run.permission = nil
+		}
+		if r.run.cancel != nil {
+			r.run.cancel()
+		}
+	}
+	r.client, r.run = nil, nil
 	b.revision++
 	r.resetRevision = b.revision
 	snapshot := b.snapshotLocked(key)
 	b.mu.Unlock()
-	// Never hold the ordered control loop while pi shuts down.
-	if agent != nil {
-		go agent.stop()
+	// Never hold the ordered control loop while the ACP process shuts down.
+	if client != nil {
+		go client.stop()
 	}
 	b.emit("changed", snapshot)
+	b.removeAttachments(before)
 	return snapshot, nil
 }
 
-func localClient() (*http.Client, *http.Transport) {
-	// No proxy from the environment and no redirects: the request stays local.
-	transport := &http.Transport{DialContext: (&net.Dialer{Timeout: 5 * time.Second}).DialContext}
-	return &http.Client{Transport: transport, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}, transport
-}
-
-// Only the local model occupies the GPU. A running reply is stopped first so
-// it cannot reload the model after the unload request.
-func (b *backend) unload(ctx context.Context) (any, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	b.mu.Lock()
-	if b.unloading {
-		b.mu.Unlock()
-		return nil, fail("busy", "Qwen is already unloading.")
-	}
-	b.unloading = true
-	r := b.runtime("qwen")
-	var done chan struct{}
-	if r.run != nil {
-		done = r.run.done
-		if r.agent != nil {
-			r.agent.send(object{"type": "abort"})
-		}
-	}
-	b.revision++
-	snapshot := b.metadataLocked("qwen")
-	b.mu.Unlock()
-	b.emit("changed", snapshot)
-	defer func() {
-		b.mu.Lock()
-		b.unloading = false
-		b.revision++
-		snapshot := b.metadataLocked("qwen")
-		b.mu.Unlock()
-		b.emit("changed", snapshot)
-	}()
-	if done != nil {
-		select {
-		case <-done:
-		case <-ctx.Done():
-			return nil, fail("ollama", "Could not stop Qwen's reply before unloading.")
-		}
-	}
-	body, _ := json.Marshal(object{"model": model, "messages": []object{}, "stream": false, "keep_alive": 0})
-	req, err := http.NewRequestWithContext(ctx, "POST", b.chatURL, bytes.NewReader(body))
-	if err != nil {
-		return nil, fail("ollama", "Could not unload Qwen. Check that Ollama is running.")
-	}
-	req.Header.Set("Content-Type", "application/json")
-	client, transport := localClient()
-	defer transport.CloseIdleConnections()
-	response, err := client.Do(req)
-	if err != nil {
-		return nil, fail("ollama", "Could not unload Qwen. Check that Ollama is running.")
-	}
-	defer response.Body.Close()
-	var result struct {
-		Done       bool   `json:"done"`
-		DoneReason string `json:"done_reason"`
-		Error      string `json:"error"`
-	}
-	if response.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(response.Body, 1024*1024)).Decode(&result) != nil || !result.Done || result.DoneReason != "unload" || result.Error != "" {
-		return nil, fail("ollama", "Ollama could not confirm that Qwen was unloaded.")
-	}
-	return object{"unloaded": true}, nil
-}
-
-func (b *backend) send(key, text string) (any, error) {
-	if strings.TrimSpace(text) == "" || len(text) > 16000 {
+func (b *backend) send(key, text string, images []string) (any, error) {
+	if (strings.TrimSpace(text) == "" && len(images) == 0) || len(text) > 16000 {
 		return nil, fail("invalid_params", "Enter a message shorter than 16 KB.")
+	}
+	prompt, err := b.promptImages(images)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(text) != "" {
+		prompt = append(prompt, object{"type": "text", "text": text})
 	}
 	b.mu.Lock()
 	r := b.runtime(key)
-	if r.run != nil || specs[key].Local && b.unloading {
+	if r.run != nil {
 		b.mu.Unlock()
 		return nil, fail("busy", "Wait for the current reply to finish.")
 	}
 	c := b.state.Conversations[key]
 	now := time.Now()
-	user := chatMessage{ID: fmt.Sprintf("%s-%d-user", key, now.UnixNano()), Role: "user", Content: text, Timestamp: now.Format(time.RFC3339Nano)}
+	user := chatMessage{ID: fmt.Sprintf("%s-%d-user", key, now.UnixNano()), Role: "user", Content: text, Images: images, Timestamp: now.Format(time.RFC3339Nano)}
 	assistant := chatMessage{ID: fmt.Sprintf("%s-%d-assistant", key, now.UnixNano()), Role: "assistant", Timestamp: now.Add(time.Millisecond).Format(time.RFC3339Nano), State: "generating"}
 	before := c.Messages
 	c.Messages = append(append([]chatMessage{}, before...), user, assistant)
@@ -307,37 +333,73 @@ func (b *backend) send(key, text string) (any, error) {
 		b.mu.Unlock()
 		return nil, fail("storage", "Could not save the conversation.")
 	}
-	run := &agentRun{replyID: assistant.ID, done: make(chan struct{})}
+	ctx, cancel := context.WithCancel(b.ctx)
+	run := &agentRun{
+		cancel:    cancel,
+		replyID:   assistant.ID,
+		started:   now,
+		pacerWake: make(chan struct{}, 1),
+		done:      make(chan struct{}),
+	}
 	r.run = run
 	b.revision++
 	snapshot := b.snapshotLocked(key)
-	agent := r.agent
-	if agent == nil {
-		var err error
-		if agent, err = b.startAgent(key, c.SessionID); err != nil {
-			b.mu.Unlock()
-			b.emit("changed", snapshot)
-			b.finishRun(key, run, "failed", "Could not start pi: "+err.Error())
-			return object{"messageID": user.ID}, nil
-		}
-		r.agent = agent
-	}
+	b.acpJobs.Add(1)
 	b.mu.Unlock()
 	b.emit("changed", snapshot)
-	if err := agent.send(object{"id": "prompt-" + user.ID, "type": "prompt", "message": text}); err != nil {
-		b.finishRun(key, run, "failed", "Could not reach pi.")
+	if b.streamInterval > 0 {
+		b.acpJobs.Add(1)
+		go func() {
+			defer b.acpJobs.Done()
+			b.runPacer(ctx, key, run)
+		}()
 	}
+	go func() {
+		defer b.acpJobs.Done()
+		defer cancel()
+		b.acpTurn(ctx, key, run, prompt)
+	}()
 	return object{"messageID": user.ID}, nil
 }
 
 func (b *backend) cancel(key string) {
 	b.mu.Lock()
 	r := b.runtime(key)
-	agent, running := r.agent, r.run != nil
-	b.mu.Unlock()
-	if running && agent != nil {
-		agent.send(object{"type": "abort"})
+	run := r.run
+	client := r.client
+	if run == nil {
+		b.mu.Unlock()
+		return
 	}
+	if run.permission != nil {
+		run.permission.decide("")
+	}
+	b.mu.Unlock()
+
+	if client == nil || client.sessionID == "" {
+		if run.cancel != nil {
+			run.cancel()
+		}
+		return
+	}
+	_ = client.notify("session/cancel", object{"sessionId": client.sessionID})
+	// If the server does not settle promptly after session/cancel, stop waiting
+	// and tear down the stuck process so the chat stays responsive.
+	go func() {
+		select {
+		case <-run.done:
+		case <-time.After(3 * time.Second):
+			if run.cancel != nil {
+				run.cancel()
+			}
+			b.mu.Lock()
+			if b.runtime(key).client == client {
+				b.runtime(key).client = nil
+			}
+			b.mu.Unlock()
+			client.stop()
+		}
+	}()
 }
 
 func (b *backend) thinkingLevelLocked(key string) string {
@@ -348,8 +410,8 @@ func (b *backend) thinkingLevelLocked(key string) string {
 	return level
 }
 
-// The level is saved with the conversation and given to a running pi at once:
-// it applies from the next model request, even within a running reply.
+// The level is saved with the conversation and applied immediately to a running
+// ACP session via session/set_config_option.
 func (b *backend) setThinking(key, level string) (any, error) {
 	if !slices.Contains(specs[key].ThinkingLevels, level) {
 		return nil, fail("invalid_params", "Unknown thinking level for this model.")
@@ -363,12 +425,20 @@ func (b *backend) setThinking(key, level string) (any, error) {
 		b.mu.Unlock()
 		return nil, fail("storage", "Could not save the thinking level.")
 	}
-	agent := b.runtime(key).agent
+	client := b.runtime(key).client
 	b.revision++
 	snapshot := b.metadataLocked(key)
 	b.mu.Unlock()
-	if agent != nil {
-		_ = agent.send(object{"type": "set_thinking_level", "level": level})
+	if client != nil && client.sessionID != "" {
+		spec := specs[key]
+		go func() {
+			ctx, cancel := context.WithTimeout(b.ctx, 10*time.Second)
+			defer cancel()
+			b.mu.Lock()
+			latest := b.thinkingLevelLocked(key)
+			b.mu.Unlock()
+			client.syncConfig(ctx, spec.modelForThinking(latest), spec.ThinkingConfigID, latest)
+		}()
 	}
 	b.emit("changed", snapshot)
 	return snapshot, nil

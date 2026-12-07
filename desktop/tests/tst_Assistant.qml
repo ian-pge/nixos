@@ -2,8 +2,8 @@ import QtQuick
 import QtTest
 import Quickshell
 
-// The Qwen panel and the morphing bottom notch, with an in-memory transport.
-// Neither Ollama nor the Go helper is started.
+// The Gemini panel and the morphing bottom notch, with an in-memory transport.
+// Neither Antigravity nor the Go helper is started.
 ShellRoot {
   id: fixture
   Window { id: window; width: 1400; height: 1000; visible: true }
@@ -62,61 +62,273 @@ ShellRoot {
       Qt.callLater(() => Qt.exit(results.failCount ? 1 : 0));
     }
     function snapshot(revision, items, extra) {
-      return Object.assign({revision: revision, resetRevision: 0, generating: false, unloading: false, items: items}, extra || {});
+      return Object.assign({conversation: "gemini", revision: revision, resetRevision: 0, generating: false, items: items}, extra || {});
     }
     function stream(revision, items, extra) { store.acceptLine(JSON.stringify({event: "changed", data: snapshot(revision, items, extra)})); }
     function find(name) { return findChild(panel, name); }
+    function findAll(item, name, out) {
+      out = out || [];
+      if (item.objectName === name && item.visible) out.push(item);
+      for (const child of item.children) findAll(child, name, out);
+      return out;
+    }
 
     function test_send_streams_and_stop_keeps_next_draft() {
-      store.draftText = "Bonjour Qwen";
+      store.draftText = "Bonjour Gemini";
       keyClick(Qt.Key_Return);
-      compare(store.pending("send").length, 1); compare(store.pending("send")[0].params.text, "Bonjour Qwen");
+      compare(store.pending("send").length, 1); compare(store.pending("send")[0].params.text, "Bonjour Gemini");
       compare(store.draftText, "", "The composer clears at once");
-      stream(1, [store.message("u", "user", "Bonjour Qwen"), store.message("a", "assistant", "…", {state: "generating"})], {generating: true});
+      stream(1, [store.message("u", "user", "Bonjour Gemini"), store.message("a", "assistant", "…", {state: "generating"})], {generating: true});
       store.respond("send", {messageID: "u"});
       compare(store.messages.length, 2); verify(store.generating);
       compare(find("assistantAction").Accessible.name, "Stop the reply");
-      store.draftText = "suite";
       find("assistantAction").clicked();
       compare(store.pending("cancel").length, 1, "The send button stops a running reply");
       stream(3, [store.message("a", "assistant", "Bonjour !", {state: "stopped"})]);
       compare(store.messages[1].text, "Bonjour !"); verify(!store.generating);
-      compare(store.draftText, "suite");
+      wait(0);
+      compare(store.pending("send").length, 0, "Nothing was queued");
       // An older chunk arriving late never replaces a newer snapshot.
       stream(2, [store.message("a", "assistant", "Bon", {state: "generating"})], {generating: true});
       compare(store.messages[1].text, "Bonjour !"); verify(!store.generating);
     }
+    function test_enter_during_a_reply_queues_then_stops_and_sends() {
+      store.draftText = "Première";
+      keyClick(Qt.Key_Return);
+      stream(1, [store.message("u", "user", "Première"), store.message("a", "assistant", "…", {state: "generating"})], {generating: true});
+      store.respond("send", {messageID: "u"});
+      store.draftText = "Deuxième";
+      compare(find("assistantAction").Accessible.name, "Queue message");
+      keyClick(Qt.Key_Return);
+      compare(store.draftText, "", "The draft leaves the composer");
+      compare(store.queued.text, "Deuxième");
+      verify(find("assistantQueued").visible);
+      compare(store.pending("send").length, 0, "Nothing is sent while Gemini works");
+      store.draftText = "Troisième";
+      keyClick(Qt.Key_Return);
+      compare(store.queued.text, "Deuxième\n\nTroisième", "Later drafts join the queued message");
+      compare(find("assistantAction").Accessible.name, "Stop and send the queued message");
+      keyClick(Qt.Key_Return);
+      compare(store.pending("cancel").length, 1, "Enter on an empty composer stops the reply");
+      compare(store.pending("send").length, 0, "The queue waits for the turn to end");
+      stream(2, [store.message("a", "assistant", "Réponse", {state: "stopped"})]);
+      tryVerify(() => store.pending("send").length === 1);
+      compare(store.pending("send")[0].params.text, "Deuxième\n\nTroisième");
+      verify(store.queued === null); verify(!find("assistantQueued").visible);
+    }
+    function test_queue_leaves_by_itself_and_can_be_edited() {
+      stream(1, [store.message("a", "assistant", "…", {state: "generating"})], {generating: true});
+      store.draftText = "Plus tard";
+      panel.submit();
+      find("assistantEditQueued").clicked();
+      verify(store.queued === null);
+      compare(store.draftText, "Plus tard", "The pencil brings it back to the composer");
+      panel.submit();
+      stream(2, [store.message("a", "assistant", "Fini")]);
+      tryVerify(() => store.pending("send").length === 1);
+      compare(store.pending("send")[0].params.text, "Plus tard", "Sent when the reply ends");
+    }
     function test_failed_send_restores_the_draft() {
       store.draftText = "Question";
       panel.submit();
-      store.respond("send", null, {message: "Wait for Qwen's current action to finish."});
+      store.respond("send", null, {message: "Wait for the current reply to finish."});
       compare(store.draftText, "Question");
-      compare(store.lastError, "Wait for Qwen's current action to finish.");
+      compare(store.lastError, "Wait for the current reply to finish.");
       verify(find("assistantError").visible);
     }
-    function test_reset_and_unload_shortcuts_keep_draft() {
+    function test_reset_shortcut_keeps_draft() {
+      compare(find("assistantResetIcon").name, "broom", "Reset button uses the broom icon");
       stream(1, [store.message("u", "user", "Avant")]);
       store.draftText = "Brouillon";
       keyClick(Qt.Key_S, Qt.ControlModifier);
       compare(store.pending("reset").length, 1); verify(store.busy);
-      verify(!find("assistantAction").enabled, "No send or unload while resetting");
+      verify(!find("assistantAction").enabled, "No send while resetting");
       store.respond("reset", snapshot(2, [], {resetRevision: 2}));
       compare(store.messages.length, 0); compare(store.draftText, "Brouillon");
       compare(panel.notice, "Conversation reset");
       keyClick(Qt.Key_S, Qt.ControlModifier);
       compare(store.pending("reset").length, 0, "An empty conversation has nothing to reset");
-      keyClick(Qt.Key_D, Qt.ControlModifier);
-      compare(store.pending("unload").length, 1);
-      store.respond("unload", {unloaded: true});
-      compare(panel.notice, "Model unloaded · Next message will reload it");
       compare(store.draftText, "Brouillon");
     }
-    function test_empty_draft_turns_action_into_unload() {
-      compare(find("assistantAction").Accessible.name, "Unload Qwen from GPU");
-      find("assistantAction").clicked();
-      compare(store.pending("unload").length, 1);
-      store.respond("unload", null, {message: "Ollama unavailable"});
-      verify(!store.busy);
+    function test_permission_overlay_blurs_chat_and_responds_to_enter_and_escape() {
+      const perm = {
+        requestId: "perm-1",
+        toolName: "mcp_google-gmail_send_message",
+        subtitle: "google-gmail · send_message",
+        title: "Send email",
+        detail: "To: lucie@example.com\nSubject: Ce soir\n\nOn mange à 20h ?",
+        options: [
+          {id: "allow", name: "Allow", kind: "allow_once"},
+          {id: "deny", name: "Deny", kind: "reject_once"}
+        ]
+      };
+      stream(1, [
+        store.message("u", "user", "Envoie un mail à Lucie pour ce soir"),
+        store.message("a", "assistant", "…", {state: "generating", thinking: false, permission: perm,
+          steps: [{kind: "mail", summary: "Send email", detail: "{}", status: "running"}]})
+      ], {generating: true});
+      const overlay = find("assistantPermissionOverlay");
+      const card = find("assistantPermission");
+      const chatSurface = find("assistantChatSurface");
+      verify(overlay !== null && overlay.visible, "Centered permission overlay appears");
+      verify(card !== null && card.visible, "Centered permission card renders");
+      verify(chatSurface.layer.enabled, "Background chat blurs behind the permission card");
+      fuzzyCompare(card.mapToItem(panel, card.width / 2, card.height / 2).x, panel.width / 2, 1, "Permission card is horizontally centered");
+      fuzzyCompare(card.mapToItem(panel, card.width / 2, card.height / 2).y, panel.height / 2, 1, "Permission card is vertically centered");
+      compare(find("assistantPermissionTitle").text, "Send email");
+      compare(find("assistantPermissionSubtitle").text, "google-gmail · send_message");
+      compare(find("assistantPermissionDetail").text, perm.detail);
+      const assistantRow = panel.itemFor(1);
+      compare(findChild(assistantRow, "assistantMessageTime").text, "Permission…");
+      verify(!findChild(assistantRow, "assistantActivity").visible, "The activity line pauses during permission wait");
+      verify(findChild(assistantRow, "assistantStep").visible, "Steps stay open while the permission waits");
+      wait(160);
+      const screenshot = Quickshell.env("QS_PERMISSION_SCREENSHOT");
+      if (screenshot) grabImage(panel).save(screenshot);
+      // Enter accepts once; repeated Enter before resolution never double-sends.
+      keyClick(Qt.Key_Return);
+      keyClick(Qt.Key_Return);
+      compare(store.pending("respondPermission").length, 1);
+      compare(store.pending("respondPermission")[0].params.conversation, "gemini");
+      compare(store.pending("respondPermission")[0].params.requestId, "perm-1");
+      compare(store.pending("respondPermission")[0].params.optionId, "allow");
+      store.respond("respondPermission", {ok: true});
+      stream(2, [store.message("a", "assistant", "C'est envoyé.", {state: "complete", thinking: false,
+        steps: [{kind: "mail", summary: "Send email", detail: "{}", status: "done"}]})]);
+      verify(!overlay.visible, "Overlay clears once resolved");
+      verify(!chatSurface.layer.enabled, "Background unblurs once resolved");
+      tryVerify(() => panel.composer.activeFocus, 500, "Composer regains focus after permission");
+
+      // Second permission: Escape rejects without closing the notch.
+      let closed = 0;
+      const onClose = () => { ++closed; };
+      panel.closeRequested.connect(onClose);
+      try {
+        const perm2 = {
+          requestId: "perm-2",
+          toolName: "run_command",
+          subtitle: "run_command",
+          title: "Delete file",
+          detail: "rm /tmp/old.txt",
+          options: [
+            {id: "allow", name: "Allow", kind: "allow_once"},
+            {id: "deny", name: "Deny", kind: "reject_once"}
+          ]
+        };
+        stream(3, [store.message("a2", "assistant", "…", {state: "generating", thinking: false, permission: perm2,
+          steps: [{kind: "terminal", summary: "Delete file", detail: "rm /tmp/old.txt", status: "running"}]})], {generating: true});
+        verify(overlay.visible && chatSurface.layer.enabled);
+        keyClick(Qt.Key_Escape);
+        compare(closed, 0, "Escape rejects permission instead of closing the chat");
+        compare(store.pending("respondPermission").length, 1);
+        compare(store.pending("respondPermission")[0].params.requestId, "perm-2");
+        compare(store.pending("respondPermission")[0].params.optionId, "deny");
+        store.respond("respondPermission", {ok: true});
+        stream(4, [store.message("a2", "assistant", "Annulé.", {state: "complete", thinking: false})]);
+        verify(!overlay.visible && !chatSurface.layer.enabled);
+      } finally {
+        panel.closeRequested.disconnect(onClose);
+      }
+    }
+    function test_steps_stay_open_while_working_then_fold_into_a_summary() {
+      const thought = {thought: "**Step 1** Checking details", thoughtHtml: "<p><strong>Step 1</strong> Checking details</p>"};
+      const steps = [
+        {kind: "note", summary: "Je regarde tes mails.", status: "done"},
+        {kind: "mail", summary: "Recherche des derniers mails", detail: "in:inbox", status: "done"},
+        {kind: "terminal", summary: "Liste les captures", detail: "ls ~/Pictures/Screenshots", status: "failed"}
+      ];
+      stream(1, [store.message("a", "assistant", "…", Object.assign({state: "generating", thinking: true,
+        steps: steps, activity: "Checking details"}, thought))], {generating: true});
+      verify(find("assistantStep").visible, "Steps are listed while the agent works");
+      verify(!find("assistantStepsHeader").visible, "No folded summary while working");
+      verify(find("assistantActivity").visible, "The activity line says what happens now");
+      compare(find("assistantActivityLabel").text, "Checking details");
+      verify(!find("assistantStepsThought").visible, "The raw reasoning stays hidden while working");
+      verify(!find("assistantMessageBody").visible, "The placeholder is hidden");
+
+      stream(2, [store.message("a", "assistant", "Réponse finale.", Object.assign({state: "complete", thinking: false,
+        steps: steps, durationMs: 6200}, thought))]);
+      verify(find("assistantStepsHeader").visible, "The steps fold once the answer arrives");
+      compare(find("assistantStepsSummary").text, "2 étapes · 6 s");
+      verify(!find("assistantActivity").visible);
+      verify(find("assistantStep") === null || !find("assistantStep").visible, "Folded steps are hidden");
+
+      wait(100); // the history settles its scroll position after the reply grows
+      mouseClick(find("assistantStepsToggle"));
+      tryVerify(() => find("assistantStep") !== null && find("assistantStep").visible, 500, "Clicking the summary opens the steps");
+      verify(find("assistantStepsThought").visible, "The reasoning fold appears with the steps");
+      verify(!find("assistantStepsThoughtBody").visible);
+      wait(100);
+      mouseClick(find("assistantStepsThoughtToggle"));
+      verify(find("assistantStepsThoughtBody").visible, "The reasoning opens on demand");
+      const rows = findAll(panel, "assistantStep");
+      compare(rows.length, 3);
+      const mailDetail = findChild(rows[1], "assistantStepDetail");
+      verify(!mailDetail.visible, "Commands are hidden by default");
+      wait(100);
+      mouseClick(findChild(rows[1], "assistantStepLabel"));
+      verify(mailDetail.visible, "Clicking a step shows its exact command");
+      compare(mailDetail.text, "in:inbox");
+      stream(3, [store.message("a", "assistant", "Réponse finale.", Object.assign({state: "complete", thinking: false,
+        steps: [steps[2], steps[2], Object.assign({}, steps[2], {status: "done"})], durationMs: 6200}, thought))]);
+      tryVerify(() => findAll(panel, "assistantStepLabel").length === 3, 500);
+      compare(findAll(panel, "assistantStepLabel").map(label => label.text).join(" | "),
+        "Liste les captures | Liste les captures · essai 2 | Liste les captures · essai 3", "Retries with the same summary are numbered");
+      wait(100);
+      mouseClick(find("assistantStepsToggle"));
+      verify(findAll(panel, "assistantStep").length === 0, "Clicking the summary again folds the steps");
+    }
+    function test_pasted_images_are_sent_and_images_show_in_bubbles() {
+      const logo = "file://" + Quickshell.shellDir + "/../features/assistant/assets/qwen/logo.png";
+      keyClick(Qt.Key_V, Qt.ControlModifier | Qt.ShiftModifier);
+      compare(store.pending("pasteImage").length, 1, "Ctrl+Shift+V asks the backend for the clipboard image");
+      store.respond("pasteImage", {path: "/state/attachments/image-1.png", url: logo});
+      tryVerify(() => find("assistantPendingImages").visible, 500, "The pasted image waits above the text");
+      verify(find("assistantAction").enabled, "An image alone can be sent");
+      keyClick(Qt.Key_Return);
+      compare(store.pending("send").length, 1);
+      compare(store.pending("send")[0].params.images.join(), "/state/attachments/image-1.png");
+      compare(store.pending("send")[0].params.text, "");
+      compare(store.pendingImages.length, 0, "Sending empties the pending images");
+      store.respond("send", {messageID: "u"});
+
+      stream(1, [
+        store.message("u", "user", "", {images: [logo]}),
+        store.message("a", "assistant", "Voilà ton smiley.", {images: [logo]})
+      ]);
+      const pictures = () => findAll(panel, "assistantImagePicture");
+      tryVerify(() => pictures().length === 2 && pictures().every(p => p.status === Image.Ready), 2000, "Both bubbles show their image");
+      verify(!findChild(panel.itemFor(0), "assistantMessageBody").visible, "An image without text has no empty text line");
+      verify(findChild(panel.itemFor(1), "assistantMessageBody").visible);
+      const replyImage = findChild(panel.itemFor(1), "assistantImage");
+      const replyBody = findChild(panel.itemFor(1), "assistantMessageBody");
+      verify(replyImage.mapToItem(panel, 0, 0).y > replyBody.mapToItem(panel, 0, 0).y, "The agent's image follows its text");
+      wait(150);
+      mouseClick(replyImage);
+      compare(opened[opened.length - 1], logo, "A click opens the image in the default viewer");
+
+      // With a host photo window, the click opens the full-monitor viewer.
+      panel.externalViewer = true;
+      const count = opened.length, other = logo + "?second";
+      stream(2, [store.message("u", "user", "", {images: [logo]}),
+        store.message("a", "assistant", "Voilà.", {images: [other]})]);
+      tryVerify(() => pictures().length === 2 && findChild(panel.itemFor(1), "assistantImagePicture").source.toString() === other);
+      wait(150);
+      mouseClick(findChild(panel.itemFor(1), "assistantImage"));
+      verify(panel.viewerOpen, "The image opens in the photo viewer");
+      compare(opened.length, count, "…and no longer in the default viewer");
+      compare(panel.viewerAttachment.srcURL, other); compare(panel.viewerAttachment.type, "image");
+      compare(panel.viewerAttachment.fileName, "logo.png");
+      panel.stepViewer(1); compare(panel.viewerAttachment.srcURL, other, "The last image stays");
+      panel.stepViewer(-1); compare(panel.viewerAttachment.srcURL, logo, "h shows the previous image of the conversation");
+      panel.closeViewer(); verify(!panel.viewerOpen); compare(panel.viewerAttachment, null);
+      panel.openImage(logo, [logo]); verify(panel.viewerOpen);
+      panel.closeViewer();
+      keyClick(Qt.Key_H, Qt.ControlModifier); keyClick(Qt.Key_K); compare(panel.messageIndex, 1);
+      keyClick(Qt.Key_O); verify(panel.viewerOpen, "o opens the selected message's image");
+      compare(panel.viewerAttachment.srcURL, other);
+      panel.active = false; verify(!panel.viewerOpen, "Closing the chat closes the viewer");
+      panel.active = true; panel.externalViewer = false;
     }
     function test_message_keys_copy_source_and_open_links() {
       stream(1, [store.message("u", "user", "Lien ?"),
@@ -247,53 +459,11 @@ ShellRoot {
       keyClick(Qt.Key_Space, Qt.ControlModifier);
       tryCompare(composer, "height", before);
     }
-    function test_tab_switches_model_conversation_draft_and_logo() {
-      stream(1, [store.message("q", "user", "Question Qwen")]);
-      store.draftText = "brouillon Qwen";
-      keyClick(Qt.Key_Tab);
-      compare(store.pending("send").length, 0, "Tab inside the draft never switches");
-      keyClick(Qt.Key_H, Qt.ControlModifier);
-      keyClick(Qt.Key_Tab);
-      compare(store.conversation, "openai"); compare(store.title, "OpenAI");
-      compare(store.pending("saveDraft").pop().params.conversation, "qwen", "The Qwen draft is saved first");
-      compare(store.pending("select")[0].params.conversation, "openai");
-      compare(store.messages.length, 0); compare(store.draftText, "");
-      const status = store.pending("status").pop();
-      compare(status.params.conversation, "openai");
-      store.respond("status", Object.assign(snapshot(5, [store.message("o", "user", "Question GPT")]), {conversation: "openai", draft: "brouillon GPT"}));
-      compare(store.messages[0].id, "o"); compare(store.draftText, "brouillon GPT");
-      compare(panel.accent, store.conversations[1].accent);
-      const toggle = find("assistantModelSwitch");
-      compare(toggle.model.key, "openai");
-      // Qwen activity stays in its own conversation.
-      stream(6, [store.message("q2", "assistant", "Réponse Qwen")], {conversation: "qwen", generating: true});
-      compare(store.messages.length, 1); verify(!store.generating);
-      // No GPU to unload for a remote model: the idle action is send.
-      store.draftText = "";
-      verify(!find("assistantAction").enabled);
-      compare(find("assistantAction").Accessible.name, "Send message");
-      keyClick(Qt.Key_D, Qt.ControlModifier);
-      compare(store.pending("unload").length, 0);
-      store.draftText = "Fais-le";
-      panel.submit();
-      compare(store.pending("send")[0].params.conversation, "openai");
-      keyClick(Qt.Key_Backtab, Qt.ShiftModifier);
-      compare(store.conversation, "qwen");
-      mouseClick(toggle);
-      compare(store.conversation, "openai");
+    function test_empty_conversation_shows_tinted_gemini_mark() {
+      compare(store.conversation, "gemini");
+      compare(store.title, "Gemini");
       verify(find("assistantModelCard").visible, "An empty conversation shows the model card");
-    }
-    function test_tab_in_vim_normal_mode_switches_and_keeps_the_caret() {
-      panel.compose();
-      const composer = find("assistantComposer"), vim = find("assistantComposerVim");
-      keyClick(Qt.Key_Escape);
-      compare(vim.mode, "normal");
-      const before = store.conversation;
-      keyClick(Qt.Key_Tab);
-      verify(store.conversation !== before, "Tab in normal mode switches model");
-      verify(composer.activeFocus, "The caret stays in the composer");
-      keyClick(Qt.Key_Backtab, Qt.ShiftModifier);
-      compare(store.conversation, before);
+      verify(find("assistantModelLogo").source.toString().includes(encodeURIComponent("rgb(183,189,248)")));
     }
     function test_ctrl_tab_sets_thinking_from_green_to_red() {
       const dot = find("assistantThinkingDot"), surface = find("assistantComposerSurface");
@@ -301,37 +471,31 @@ ShellRoot {
       const dotX = dot.mapToItem(panel, 0, 0).x, surfaceRight = surface.mapToItem(panel, surface.width, 0).x;
       verify(dotX > surfaceRight, "The dot sits right of a shorter composer");
       fuzzyCompare(dot.mapToItem(panel, 0, dot.height / 2).y, find("assistantAction").mapToItem(panel, 0, 20).y, 1, "Centered on the buttons");
-      // Qwen: off (green) or on (red), also from inside the draft.
+      // Gemini starts in green Hydrogen fast mode (low) and toggles to red Neon deep mode (xhigh).
       store.draftText = "abc";
-      compare(store.thinkingLevel, "off"); compare(String(dot.color), "#a6da95");
-      keyClick(Qt.Key_Tab, Qt.ControlModifier);
-      compare(store.draftText, "abc", "Ctrl+Tab never types a tab");
-      compare(store.thinkingLevel, "high"); compare(store.thinkingName, "On");
-      compare(store.pending("setThinking")[0].params.conversation, "qwen");
-      compare(store.pending("setThinking")[0].params.level, "high");
-      tryCompare(dot, "color", Qt.color("#ed8796"));
-      compare(find("assistantNoticeText").text, "Thinking · On");
-      // A streamed snapshot sent before the change cannot bring the old level back.
-      stream(1, [], {thinkingLevel: "off"});
-      compare(store.thinkingLevel, "high");
-      store.respond("setThinking", snapshot(2, undefined, {thinkingLevel: "high"}));
-      keyClick(Qt.Key_Tab, Qt.ControlModifier);
-      compare(store.thinkingLevel, "off");
-      // A refusal restores the previous level.
-      store.respond("setThinking", null, {message: "Could not save the thinking level."});
-      compare(store.thinkingLevel, "high");
-      // OpenAI: low → medium → high → extra high, wrapping, and back with Shift.
-      panel.switchModel(1);
-      store.respond("status", snapshot(5, [], {conversation: "openai", thinkingLevel: "medium"}));
-      compare(store.thinkingLevel, "medium");
+      compare(store.thinkingLevel, "low"); compare(String(dot.color), "#a6da95");
+      compare(store.modelLabel, "Gemini 4 Hydrogen · Fast");
       const colors = [];
-      for (let i = 0; i < 4; ++i) { keyClick(Qt.Key_Tab, Qt.ControlModifier); colors.push(store.thinkingLevel + " " + store.thinkingColor); }
-      compare(colors.join(", "), "high #f5a97f, xhigh #ed8796, low #a6da95, medium #eed49f");
-      keyClick(Qt.Key_Backtab, Qt.ControlModifier | Qt.ShiftModifier);
+      for (let i = 0; i < 2; ++i) { keyClick(Qt.Key_Tab, Qt.ControlModifier); colors.push(store.thinkingLevel + " " + store.thinkingColor); }
+      compare(store.draftText, "abc", "Ctrl+Tab never types a tab");
+      compare(colors.join(", "), "xhigh #ed8796, low #a6da95");
+      // A streamed snapshot sent before the change cannot bring the old level back.
+      keyClick(Qt.Key_Tab, Qt.ControlModifier);
+      compare(store.thinkingLevel, "xhigh");
+      compare(store.modelLabel, "Gemini 4 Neon · Deep");
+      stream(1, [], {thinkingLevel: "low"});
+      compare(store.thinkingLevel, "xhigh");
+      // Respond to the 3 queued setThinking calls; refuse the last one to verify rollback.
+      for (let i = 0; i < 2; ++i) store.respond("setThinking", snapshot(i + 2, undefined, {thinkingLevel: "low"}));
+      store.respond("setThinking", null, {message: "Could not save the thinking level."});
       compare(store.thinkingLevel, "low");
-      compare(store.pending("setThinking").pop().params.conversation, "openai");
+      keyClick(Qt.Key_Backtab, Qt.ControlModifier | Qt.ShiftModifier);
+      compare(store.thinkingLevel, "xhigh");
+      compare(store.pending("setThinking").pop().params.conversation, "gemini");
+      compare(find("assistantNoticeText").text, "Mode · Neon · Deep");
       mouseClick(dot);
-      compare(store.thinkingLevel, "medium", "A click steps to the next level");
+      compare(store.thinkingLevel, "low", "A click toggles back to fast Hydrogen");
+      compare(find("assistantNoticeText").text, "Mode · Hydrogen · Fast");
     }
     function test_composer_buttons_stay_centered_at_every_text_size() {
       const surface = find("assistantComposerSurface"), reset = find("assistantReset"), action = find("assistantAction");
@@ -344,6 +508,22 @@ ShellRoot {
         fuzzyCompare(r.x, r.y, 1, "Reset concentric with the round end at " + size);
         fuzzyCompare(surface.width - a.x - action.width, a.y, 1, "Send concentric with the round end at " + size);
         fuzzyCompare(dot.mapToItem(surface, 0, dot.height / 2).y, surface.height / 2, 1, "The dot follows at " + size);
+      }
+      store.setTextSize(18);
+    }
+    function test_typing_across_wrap_at_large_text_sizes_never_oscillates() {
+      panel.compose();
+      const surface = find("assistantComposerSurface");
+      for (const size of [18, 20, 22, 24, 28, 32]) {
+        store.setTextSize(size); wait(20);
+        panel.composer.text = "";
+        const widthAtOneLine = panel.composer.width;
+        for (let i = 0; i < 160; ++i)
+          panel.composer.insert(panel.composer.length, i % 7 === 6 ? " " : "a");
+        wait(20);
+        verify(panel.composer.lineCount >= 2, "Text wraps cleanly at " + size);
+        fuzzyCompare(panel.composer.width, widthAtOneLine, 0.5, "Wrapping never changes composer width at " + size);
+        verify(!surface.oneLine, "Multi-line state settles cleanly at " + size);
       }
       store.setTextSize(18);
     }
@@ -378,20 +558,23 @@ ShellRoot {
       for (let i = 55; i < 60; ++i) grow(i);
       fuzzyCompare(history.contentY, history.contentHeight - history.height, 1);
     }
-        function test_thinking_animates_until_text_then_resumes_for_tools() {
+        function test_activity_line_follows_the_agent_until_text_then_resumes_for_tools() {
       // Only the reply: findChild returns the first bubble of the history.
       stream(1, [store.message("a", "assistant", "…", {state: "generating", thinking: true})], {generating: true});
-      const label = find("assistantThinking");
-      verify(label !== null && label.visible);
-      verify(label.verbs.indexOf(label.verb) >= 0, "A playful verb replaces the model name");
+      const line = find("assistantActivity");
+      verify(line !== null && line.visible);
+      compare(find("assistantActivityLabel").text, "Réflexion…", "A neutral line until the agent says more");
       verify(!find("assistantMessageBody").visible || find("assistantMessageBody").html === "", "The placeholder is hidden");
       tryVerify(() => findChild(panel, "assistantAvatar").scale !== 1, 2000, "The avatar breathes");
       stream(2, [store.message("a", "assistant", "Bonjour", {state: "generating", thinking: false})], {generating: true});
-      tryVerify(() => !find("assistantThinking").visible);
-      stream(3, [store.message("a", "assistant", "Bonjour\n\n> ▸ **ls**", {state: "generating", thinking: true})], {generating: true});
-      tryVerify(() => find("assistantThinking").visible, 1000, "A tool call thinks again under the text");
-      stream(4, [store.message("a", "assistant", "Bonjour", {state: "complete", thinking: false})]);
-      tryVerify(() => !find("assistantThinking").visible);
+      tryVerify(() => !find("assistantActivity").visible);
+      stream(3, [store.message("a", "assistant", "…", {state: "generating", thinking: true,
+        steps: [{kind: "note", summary: "Bonjour", status: "done"}, {kind: "file", summary: "Liste le dossier", detail: "ls", status: "running"}]})], {generating: true});
+      tryVerify(() => find("assistantStep") !== null && find("assistantStep").visible, 1000, "A tool call reopens the steps");
+      verify(!find("assistantActivity").visible, "A running step already says what happens");
+      stream(4, [store.message("a", "assistant", "Bonjour", {state: "complete", thinking: false,
+        steps: [{kind: "note", summary: "Bonjour", status: "done"}, {kind: "file", summary: "Liste le dossier", detail: "ls", status: "done"}]})]);
+      tryVerify(() => !find("assistantActivity").visible);
       compare(findChild(panel, "assistantAvatar").scale, 1);
     }
         function test_notch_grows_from_the_bottom_edge_and_folds_back() {

@@ -32,6 +32,7 @@ Item {
   QtObject {
     id: state
     property var weather: weather
+    property var agenda: null
     property date today: Calendar.localDate(2026, 8, 10)
     property int year: 2026
     property int month: 8
@@ -61,6 +62,15 @@ Item {
       detailsOpen = false;
     }
   }
+  QtObject {
+    id: agendaData
+    property var snapshot: null
+    property string status: ""
+    property string lastError: ""
+    property bool loading: false
+    readonly property var days: snapshot?.days ?? ({})
+    readonly property var undated: snapshot?.undated ?? []
+  }
   CalendarPanel {
     id: panel
     width: 434
@@ -77,6 +87,7 @@ Item {
       weather.locationResults = [];
       weather.chosenLocation = undefined;
       weather.days = weather.initialDays;
+      state.agenda = null;
       state.today = Calendar.localDate(2026, 8, 10);
       state.goToday();
       state.closed = false;
@@ -368,6 +379,69 @@ Item {
       keyClick(Qt.Key_Escape);
       keyClick(Qt.Key_Escape);
       verify(state.closed);
+    }
+    function agendaReport(status, data, error = "") {
+      agendaData.snapshot = data; agendaData.status = status; agendaData.lastError = error;
+    }
+    function test_agenda_colors_and_times() {
+      verify(["#ed8796", "#ee99a0"].includes(Calendar.agendaColor("#dc2127")));
+      compare(Calendar.agendaColor("#51b749"), "#a6da95");
+      compare(Calendar.agendaColor("#e1e1e1"), "#a5adcb");
+      compare(Calendar.agendaColor("nope"), Calendar.agendaTaskColor);
+      compare(Calendar.agendaTime({kind: "event", start: "14:30", end: "15:00"}), "14:30–15:00");
+      compare(Calendar.agendaTime({kind: "event", start: "22:00"}), "22:00 →");
+      compare(Calendar.agendaTime({kind: "event", continues: true, end: "02:00"}), "→ 02:00");
+      compare(Calendar.agendaTime({kind: "event", allDay: true}), "Journée");
+      compare(Calendar.agendaTime({kind: "task", overdue: true, due: "2026-09-01"}), "Retard 01/09");
+      compare(Calendar.agendaTime({kind: "task", undated: true}), "Sans date");
+      compare(Calendar.agendaDots([{kind: "event", color: "#dc2127"}, {kind: "event", color: "#ff887c"},
+        {kind: "task"}, {kind: "event", color: "#51b749"}, {kind: "event", color: "#fbd75b"}]).length, 3);
+    }
+    function test_agenda_dots_rows_and_today_extras() {
+      state.agenda = agendaData;
+      agendaReport("ok", {version: 1, updatedAt: 1, days: {
+        "2026-09-01": [{kind: "task", title: "Vieille tâche", source: "Perso"}],
+        "2026-09-10": [{kind: "event", title: "Dentiste", color: "#dc2127", start: "14:30", end: "15:00",
+          source: "Moi", location: "Lyon"}],
+        "2026-09-11": [{kind: "event", title: "Vacances", color: "#51b749", allDay: true, source: "Famille"},
+          {kind: "task", title: "Pain", source: "Courses"}]},
+        undated: [{kind: "task", title: "Un jour", source: "Perso"}]});
+      compare(agendaData.status, "ok");
+      // Weeks with agenda items gain a dot strip below the weather.
+      tryCompare(findChild(panel, "week0"), "height", 33);
+      compare(findChild(panel, "week1").height, 69);
+      compare(findChild(panel, "week2").height, 24);
+      const dots = findChild(findChild(panel, "2026-09-11"), "agendaDots");
+      verify(dots.visible);
+      compare(dots.colors, ["#a6da95", Calendar.agendaTaskColor]);
+      verify(dots.y + 5 <= findChild(panel, "2026-09-11").height);
+      verify(!findChild(findChild(panel, "2026-09-12"), "agendaDots").visible);
+
+      keyClick(Qt.Key_Return);
+      const list = findChild(panel, "agendaItems");
+      // Today: its event, then the overdue task, then the undated one.
+      tryCompare(list, "count", 3);
+      compare(panel.selectedAgenda.map(item => item.title), ["Dentiste", "Vieille tâche", "Un jour"]);
+      verify(panel.selectedAgenda[1].overdue);
+      const details = findChild(panel, "dayDetails"), agenda = findChild(panel, "agendaDay");
+      verify(agenda.visible);
+      verify(details.y >= agenda.y + agenda.height);
+      keyClick(Qt.Key_L);
+      tryCompare(list, "count", 2);
+      keyClick(Qt.Key_L);
+      tryCompare(findChild(panel, "agendaMessage"), "text", "Rien de prévu");
+      keyClick(Qt.Key_Escape);
+    }
+    function test_agenda_not_connected() {
+      state.agenda = agendaData;
+      agendaData.snapshot = null;
+      agendaReport("auth", null, "Agenda Google non connecté");
+      keyClick(Qt.Key_Return);
+      verify(findChild(panel, "agendaMessage").text.includes("quickshell-agenda login"));
+      keyClick(Qt.Key_Escape);
+      wait(0);
+      const footer = panel.children.find(child => child.text !== undefined && String(child.text).includes("Open-Meteo"));
+      verify(footer.text.endsWith("Agenda non connecté"));
     }
   }
 }

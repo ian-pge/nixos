@@ -17,6 +17,7 @@ import (
 
 // The HTML renderer is used only for local assistant replies. It emits no
 // image/resources or raw HTML, and only explicit web/mail links are clickable.
+// Images are listed apart (markdownImages) and shown by the chat below the text.
 var localMarkdown = goldmark.New(
 	goldmark.WithExtensions(extension.GFM),
 	goldmark.WithParserOptions(parser.WithInlineParsers(util.Prioritized(markdownMathParser{}, 50))),
@@ -35,7 +36,7 @@ type markdownRenderer struct{}
 
 func (markdownRenderer) RegisterFuncs(r renderer.NodeRendererFuncRegisterer) {
 	r.Register(kindMarkdownMath, renderMarkdownMath)
-	r.Register(ast.KindImage, renderMarkdownLiteral)
+	r.Register(ast.KindImage, renderMarkdownImage)
 	r.Register(ast.KindHTMLBlock, renderMarkdownLiteral)
 	r.Register(ast.KindRawHTML, renderMarkdownLiteral)
 	r.Register(ast.KindLink, renderMarkdownLink)
@@ -49,12 +50,44 @@ func renderMarkdownLiteral(w util.BufWriter, source []byte, node ast.Node, enter
 		if block {
 			_, _ = w.WriteString("<pre>")
 		}
-		_, _ = w.Write(util.EscapeHTML(node.Text(source)))
+		_, _ = w.Write(util.EscapeHTML(markdownLiteralSource(source, node)))
 		if block {
 			_, _ = w.WriteString("</pre>\n")
 		}
 	}
 	return ast.WalkSkipChildren, nil
+}
+
+// markdownLiteralSource returns the raw source of an HTML node, or the plain
+// alt text of an image (ast.Node.Text is deprecated in goldmark).
+func markdownLiteralSource(source []byte, node ast.Node) []byte {
+	switch n := node.(type) {
+	case *ast.HTMLBlock:
+		out := n.Lines().Value(source)
+		if n.HasClosure() {
+			out = append(out, n.ClosureLine.Value(source)...)
+		}
+		return out
+	case *ast.RawHTML:
+		return n.Segments.Value(source)
+	}
+	var out []byte
+	_ = ast.Walk(node, func(child ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		switch c := child.(type) {
+		case *ast.Text:
+			out = append(out, c.Segment.Value(source)...)
+			if c.SoftLineBreak() {
+				out = append(out, '\n')
+			}
+		case *ast.String:
+			out = append(out, c.Value...)
+		}
+		return ast.WalkContinue, nil
+	})
+	return out
 }
 
 func markdownHref(raw []byte) string {

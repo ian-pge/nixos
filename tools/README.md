@@ -23,6 +23,7 @@ Google Health with explicit OAuth consent; the phone itself stays local.
 | `quickshell/gpu-monitor/` | `quickshell/gpu-monitor.nix` | Persistent Rust NVIDIA telemetry through NVML, with runtime-suspend checks |
 | `quickshell/speedtest/` | `quickshell/speedtest.nix` | Generation-tagged Ookla JSON streaming and cancellation |
 | `quickshell/weather/` | `quickshell/weather.nix` | Rust automatic location, current temperature and daily calendar weather |
+| `quickshell/agenda/` | `quickshell/agenda.nix` | Read-only Go Google Calendar and Google Tasks feed for the calendar panel (own OAuth client, keyring) |
 | `quickshell/voice-spectrum/` | `quickshell/voice-spectrum.nix` | Recording-only PipeWire frequency bands for the dictation indicator |
 | `quickshell/beeper/` | `quickshell/beeper.nix` | Persistent Go Beeper API client, drafts, media and local notifications |
 | `quickshell/assistant/` | `quickshell/assistant.nix` | Go bridge to pi for the Qwen (read-only) and OpenAI conversations, Markdown rendering and local spelling correction (Quickshell and Chrome host) |

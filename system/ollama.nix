@@ -17,7 +17,7 @@
     loadModels = ["huihui_ai/qwen3.5-abliterated:9b"];
     environmentVariables = {
       OLLAMA_NO_CLOUD = "1";
-      # pi's agent prompt and tool results need more than the default window.
+      # Keep a 32k context window for local Qwen spelling correction.
       OLLAMA_CONTEXT_LENGTH = "32768";
     };
   };

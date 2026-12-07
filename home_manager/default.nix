@@ -16,7 +16,6 @@
     ./zed
     ./gtk.nix
     ./quickshell.nix
-    ./surfingkeys.nix
     ./voxtype.nix
     ./hyprpaper.nix
     ./ghostty.nix

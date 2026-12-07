@@ -29,7 +29,7 @@ hl = setmetatable({
 }, { __index = function() return function() end end })
 
 assert(loadfile(assert(arg[1], "provide the generated Hyprland config")))()
-local show, next_page, previous_page, stop_voice
+local show, start_voice, stop_voice
 local storage, audio, releases = 0, 0, {}
 for _, binding in ipairs(bindings) do
   local action, options = binding.action, binding.options
@@ -38,11 +38,8 @@ for _, binding in ipairs(bindings) do
     show = action
     assert(not options.repeating and not options.non_consuming)
   elseif binding.key == "SUPER + TAB" and not options.release then
-    next_page = action
+    start_voice = action
     assert(not options.repeating and not options.non_consuming)
-  elseif binding.key == "SUPER + SHIFT + TAB" then
-    previous_page = action
-    assert(options.auto_consuming and not options.repeating)
   elseif binding.key == "TAB" and options.release then
     stop_voice = action
   end
@@ -65,16 +62,14 @@ for _, binding in ipairs(bindings) do
       "sheet release must survive modifier/submap changes without consuming other releases")
   end
 end
-assert(show and next_page and previous_page and stop_voice)
+assert(show and start_voice and stop_voice)
 assert(storage == 1, "exactly one storage binding is required")
 assert(audio == 1, "exactly one audio panel binding is required")
 assert(not releases.P, "releasing P must no longer hide the sheet")
 assert(not releases.ISO_Level5_Latch, "the Lafayette latch must not control the sheet")
 
--- Cmd+Tab stays push-to-talk; Shift+Tab passes through while the sheet is hidden.
-local result = previous_page()
-assert(result.pass_event and not result.ok)
-next_page()
+-- Cmd+Tab is push-to-talk.
+start_voice()
 assert(commands[#commands]:find("record start", 1, true))
 assert(current_submap == "voxtype")
 stop_voice()
@@ -85,20 +80,8 @@ for _, key in ipairs({ "apostrophe", "SUPER + SUPER_L", "SUPER + SUPER_R" }) do
   assert(releases[key], "missing release: " .. key)
   show()
   assert(events[#events] == "keyboard-cheatsheet:show")
-  local before = #commands
-  for _ = 1, 3 do
-    next_page()
-    assert(events[#events] == "keyboard-cheatsheet:next")
-    stop_voice() -- Releasing Tab must not hide the sheet or stop a nonexistent recording.
-    assert(events[#events] == "keyboard-cheatsheet:next")
-  end
-  result = previous_page()
-  assert(result.ok and not result.pass_event)
-  assert(events[#events] == "keyboard-cheatsheet:previous")
-  assert(#commands == before and current_submap == "", "sheet cycling must not start dictation")
   releases[key]()
   assert(events[#events] == "keyboard-cheatsheet:hide")
-  assert(previous_page().pass_event, "release must clear the sheet state")
 end
 
 for _, event in ipairs({ "keybinds.submap", "config.reloaded" }) do
@@ -106,6 +89,5 @@ for _, event in ipairs({ "keybinds.submap", "config.reloaded" }) do
   assert(hooks[event], "missing cleanup hook: " .. event)
   hooks[event]("")
   assert(events[#events] == "keyboard-cheatsheet:hide")
-  assert(previous_page().pass_event, "compositor event must clear the sheet state")
 end
-print("PASS: sheet show/release, Tab/Shift+Tab, hidden-key pass-through, dictation and reload/submap cleanup")
+print("PASS: sheet show/release, Cmd+Tab dictation and reload/submap cleanup")

@@ -68,17 +68,17 @@
       };
       env.CLAUDE_CODE_EXECUTABLE = "claude";
     };
-    "codex-acp" = {
+    "codex-acp" = let
+      model = "gpt-6.2-astra";
+      effort = "xhigh";
+    in {
       type = "registry";
       # Apply full access both through Zed's ACP session selection and at
       # Codex ACP process startup, so every new thread begins in this mode.
       default_mode = "agent-full-access";
-      # Keep this scoped to Zed's Codex ACP sessions; the standalone Codex
-      # CLI can retain its own model from ~/.codex/config.toml.
       default_config_options = {
-        model = "gpt-6.2-astra";
-        # Pin the effort here: Astra 6.2 otherwise starts at its own default.
-        reasoning_effort = "xhigh";
+        inherit model;
+        reasoning_effort = effort;
       };
       env = {
         CODEX_PATH = "codex";
@@ -86,6 +86,9 @@
         # Astra 6.2's advertised Codex maximum; 95% gives 828400 usable tokens.
         # Keep these overrides in Zed, without changing standalone Codex.
         CODEX_CONFIG = builtins.toJSON {
+          # ACP reads these when creating a thread, before Zed sets its options.
+          inherit model;
+          model_reasoning_effort = effort;
           model_context_window = 872000;
           model_auto_compact_token_limit = 800000;
         };
@@ -96,6 +99,7 @@
     "antigravity-cli" = {
       type = "custom";
       command = "agy";
+      default_config_options.thought_level = "xhigh"; # Extra
       # Match the full-access defaults of the Claude and Codex threads.
       args = ["acp" "--dangerously-skip-permissions"];
       env = {};

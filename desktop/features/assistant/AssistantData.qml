@@ -4,52 +4,51 @@ import Quickshell.Io
 import "../../ui/Theme.js" as Theme
 import "./AssistantFormat.js" as Format
 
-// One instance serves every monitor. Each model has its own conversation,
-// pi session and draft; this model shows the selected one. Qwen runs locally
-// and read-only; OpenAI acts on the computer through pi.
+// One instance serves every monitor for the Gemini ACP conversation in the
+// bottom notch, and shares the spelling correction bridge with Beeper/Chrome.
 Scope {
   id: root
   property list<string> command: ["quickshell-assistant"]
   property bool enabled: true
-  readonly property var conversations: [
-    {key: "qwen", title: "Qwen", label: "Qwen3.5 9B · Abliterated · Read-only", logo: Qt.resolvedUrl("assets/qwen/logo.png"), accent: Theme.flamingo, local: true,
-     thinkingLevels: ["off", "high"], defaultThinking: "off"},
-    {key: "openai", title: "OpenAI", label: "GPT-6.1 Sol · Full access", logo: Qt.resolvedUrl("assets/openai/logo.svg"), accent: Theme.usageAccent, local: false,
-     thinkingLevels: ["low", "medium", "high", "xhigh"], defaultThinking: "medium"}
-  ]
-  property string conversation: "qwen"
-  readonly property var current: conversations.find(item => item.key === conversation) || conversations[0]
-  readonly property string title: current.title
-  readonly property string modelLabel: current.label
-  readonly property bool local: current.local
+  readonly property string conversation: "gemini"
+  readonly property string title: "Gemini"
+  readonly property string modelLabel: thinkingLevel === "xhigh"
+    ? "Gemini 4 Neon · Deep"
+    : "Gemini 4 Hydrogen · Fast"
+  readonly property color accent: Theme.usageAccent
+  readonly property var thinkingLevels: ["low", "xhigh"]
+  readonly property string defaultThinking: "low"
   readonly property bool available: backend.running
-  // Saved per conversation by the backend; the default shows until it answers.
+  // Saved by the backend; the default shows until it answers.
   property string savedThinkingLevel: ""
   property int thinkingRequests: 0
-  readonly property var thinkingLevels: current.thinkingLevels
-  readonly property string thinkingLevel: thinkingLevels.indexOf(savedThinkingLevel) >= 0 ? savedThinkingLevel : current.defaultThinking
+  readonly property string thinkingLevel: thinkingLevels.indexOf(savedThinkingLevel) >= 0 ? savedThinkingLevel : defaultThinking
   readonly property int thinkingIndex: thinkingLevels.indexOf(thinkingLevel)
   readonly property color thinkingColor: Format.thinkingColor(thinkingIndex, thinkingLevels.length)
-  readonly property string thinkingName: Format.thinkingName(thinkingLevel, thinkingLevels)
+  readonly property string thinkingName: Format.thinkingName(thinkingLevel)
   property var messages: []
   property real revision: -1
   property real resetRevision: 0
   property bool generating: false
-  property bool unloading: false
   property bool resetting: false
-  property bool unloadPending: false
-  readonly property bool busy: resetting || unloading || unloadPending
+  readonly property bool busy: resetting
   property bool sending: false
   property bool loadingMessages: false
   property bool hasOlderMessages: false
   property string oldestCursor: ""
   property bool paginationBlocked: false
-  // Rejects pages and replies from before a reset, a switch or a restart.
+  // Rejects pages and replies from before a reset or a restart.
   property int generation: 0
   property string draftText: ""
   property bool restoringDraft: false
   property int draftRevision: 0
   property string lastError: ""
+  // Images pasted with Ctrl+V, sent with the next message: [{path, url}].
+  property var pendingImages: []
+  // Draft sent while a reply runs: {text, images}, sent when the turn ends.
+  property var queued: null
+  property bool pastingImage: false
+  readonly property int maxImages: 8
   property var correction: null
   property string presentedCorrectionID: ""
   property string dismissedCorrectionID: ""
@@ -88,8 +87,6 @@ Scope {
   signal messagesLoaded(bool older)
   signal messageSent()
   signal conversationReset()
-  signal conversationSwitched()
-  signal modelUnloaded()
 
   AssistantMath { id: mathRenderer }
   PersistentProperties {
@@ -133,16 +130,14 @@ Scope {
     if (response.error && !operation.quiet) lastError = response.error.message || "The action failed.";
     if (operation.callback) operation.callback(response.result, response.error || null);
   }
-  // Snapshots are revisioned: an older stream chunk never replaces a newer
-  // one. Activity of the other conversation stays in its own history.
+  // Snapshots are revisioned: an older stream chunk never replaces a newer one.
   function applySnapshot(result) {
     if (!result || typeof result.revision !== "number" || result.revision < revision) return;
-    if ((result.conversation || "qwen") !== conversation) return;
+    if ((result.conversation || "gemini") !== conversation) return;
     const reset = (result.resetRevision || 0) > resetRevision;
     resetRevision = result.resetRevision || 0;
     revision = result.revision;
     generating = result.generating === true;
-    unloading = result.unloading === true;
     if (typeof result.thinkingLevel === "string" && !thinkingRequests) savedThinkingLevel = result.thinkingLevel;
     if (!Array.isArray(result.items)) return;
     messagesUpdating();
@@ -156,16 +151,15 @@ Scope {
       oldestCursor = result.oldestCursor;
       hasOlderMessages = !!result.hasMore && !!oldestCursor;
     }
-    if (reset) conversationReset();
+    // A message queued for the old conversation returns to the composer.
+    if (reset) { editQueued(); conversationReset(); }
     messagesLoaded(false);
   }
-  // Show the selected conversation from scratch, with its own draft.
-  function load(key, selectSaved) {
+  function initialize() {
     const loadGeneration = ++generation, draftGeneration = draftRevision;
     loadingMessages = false;
-    request("status", {conversation: key}, (result, error) => {
+    request("status", {conversation: conversation}, (result, error) => {
       if (error || !result || loadGeneration !== generation) return;
-      if (selectSaved && result.selected && result.selected !== key) { switchTo(result.selected, false); return; }
       messagesUpdating();
       messages = [];
       oldestCursor = ""; hasOlderMessages = false; paginationBlocked = false;
@@ -177,33 +171,11 @@ Scope {
       }
     }, true);
   }
-  function initialize() { load(conversation, true); }
-  function switchTo(key, remember = true) {
-    if (!conversations.some(item => item.key === key)) return;
-    if (draftTimer.running) flushDraft();
-    if (key !== conversation) {
-      conversation = key;
-      generating = false; unloading = false; resetting = false; unloadPending = false; sending = false;
-      lastError = ""; savedThinkingLevel = ""; thinkingRequests = 0;
-      restoringDraft = true; draftText = ""; restoringDraft = false;
-      ++draftRevision;
-      // Never show one model's messages under the other model's logo.
-      messagesUpdating(); messages = []; hasOlderMessages = false; oldestCursor = "";
-      messagesLoaded(false);
-      conversationSwitched();
-    }
-    if (remember) request("select", {conversation: key}, null, true);
-    load(key, false);
-  }
-  function cycleConversation(delta) {
-    const index = conversations.findIndex(item => item.key === conversation);
-    switchTo(conversations[(index + delta + conversations.length) % conversations.length].key);
-  }
   function loadOlderMessages() {
     if (loadingMessages || !hasOlderMessages || !oldestCursor || paginationBlocked) return;
-    const pageGeneration = generation, cursor = oldestCursor, key = conversation;
+    const pageGeneration = generation, cursor = oldestCursor;
     loadingMessages = true;
-    request("messages", {conversation: key, cursor: cursor}, (result, error) => {
+    request("messages", {conversation: conversation, cursor: cursor}, (result, error) => {
       if (pageGeneration !== generation) return;
       loadingMessages = false;
       if (error || !result) { paginationBlocked = true; return; }
@@ -217,56 +189,98 @@ Scope {
       messagesLoaded(true);
     }, true);
   }
+  // Enter while Gemini works queues the draft; Enter again on an empty composer
+  // stops the reply, and the queue leaves as soon as the turn ends.
   function sendMessage() {
-    const text = draftText, key = conversation, sendGeneration = generation;
-    if (sending || generating || busy || !text.trim()) return false;
-    sending = true; lastError = "";
-    // Clear synchronously; the sent text returns if the backend refuses it.
+    const text = draftText, images = pendingImages;
+    if (busy) return false;
+    if (!text.trim() && !images.length) {
+      if (!queued || !generating) return false;
+      stopReply();
+      return true;
+    }
+    if (!sending && !generating && !queued) { takeDraft(); dispatch(text, images); return true; }
+    const queuedImages = queued ? queued.images : [];
+    if (queuedImages.length + images.length > maxImages) { lastError = "Attach at most " + maxImages + " images to a message."; return false; }
+    takeDraft();
+    queued = {text: [queued?.text || "", text].filter(part => part.trim()).join("\n\n"), images: queuedImages.concat(images)};
+    return true;
+  }
+  // The queued message goes back into the composer, before any new draft.
+  function editQueued() {
+    if (!queued) return;
+    const message = queued;
+    queued = null;
+    draftText = [message.text, draftText].filter(part => part.trim()).join("\n\n");
+    pendingImages = message.images.concat(pendingImages).slice(0, maxImages);
+  }
+  function flushQueue() {
+    if (!queued || sending || generating || busy) return;
+    const message = queued;
+    queued = null;
+    dispatch(message.text, message.images);
+  }
+  onGeneratingChanged: Qt.callLater(flushQueue)
+  onSendingChanged: Qt.callLater(flushQueue)
+  onBusyChanged: Qt.callLater(flushQueue)
+  // Clear synchronously; the sent text and images return if the backend refuses them.
+  function takeDraft() {
     restoringDraft = true; draftText = ""; restoringDraft = false;
+    pendingImages = [];
     ++draftRevision; flushDraft();
-    request("send", {conversation: key, text: text}, (result, error) => {
-      if (key !== conversation) return;
+  }
+  function dispatch(text, images) {
+    const sendGeneration = generation;
+    sending = true; lastError = "";
+    request("send", {conversation: conversation, text: text, images: images.map(image => image.path)}, (result, error) => {
       sending = false;
       if (error) {
         lastError = error.message || "Could not send the message.";
         // Restore only into an empty composer; never overwrite a new draft.
         if (!draftText) draftText = text;
+        if (!pendingImages.length) pendingImages = images;
         return;
       }
       if (sendGeneration === generation) messageSent();
     }, true);
-    return true;
   }
-  // Ctrl+Tab steps through the model's levels and wraps around. The change
-  // shows at once; a refusal restores the level the backend kept.
+  // Ctrl+Tab steps through thinking levels and wraps around.
   function cycleThinking(delta) {
-    const levels = thinkingLevels, key = conversation, before = thinkingLevel;
-    const level = levels[(thinkingIndex + delta + levels.length) % levels.length];
+    const before = thinkingLevel;
+    const level = thinkingLevels[(thinkingIndex + delta + thinkingLevels.length) % thinkingLevels.length];
     savedThinkingLevel = level; ++thinkingRequests;
-    request("setThinking", {conversation: key, level: level}, (result, error) => {
+    request("setThinking", {conversation: conversation, level: level}, (result, error) => {
       thinkingRequests = Math.max(0, thinkingRequests - 1);
-      if (error && key === conversation && savedThinkingLevel === level) savedThinkingLevel = before;
+      if (error && savedThinkingLevel === level) savedThinkingLevel = before;
     });
     return level;
   }
-  function stopReply() { if (generating) request("cancel", {conversation: conversation}); }
-  function resetConversation() {
-    if (busy || sending) return;
-    const key = conversation;
-    resetting = true;
-    request("reset", {conversation: key}, (result, error) => {
-      if (key !== conversation) return;
-      resetting = false;
-      if (!error) applySnapshot(result);
+  // Ctrl+V with an image on the clipboard: the backend saves it with wl-paste.
+  function pasteImage() {
+    if (pastingImage) return;
+    if (pendingImages.length >= maxImages) { lastError = "Attach at most " + maxImages + " images to a message."; return; }
+    pastingImage = true;
+    request("pasteImage", {conversation: conversation}, (result, error) => {
+      pastingImage = false;
+      if (!error && result?.path) pendingImages = pendingImages.concat([{path: result.path, url: result.url}]);
     });
   }
-  // Only the local model occupies the GPU.
-  function unloadModel() {
-    if (!local || busy || sending) return;
-    unloadPending = true;
-    request("unload", {}, (result, error) => {
-      unloadPending = false;
-      if (!error && result?.unloaded) modelUnloaded();
+  function removePendingImage(index) {
+    const next = pendingImages.slice();
+    next.splice(index, 1);
+    pendingImages = next;
+  }
+  function stopReply() { if (generating) request("cancel", {conversation: conversation}); }
+  function respondPermission(requestId, optionId) {
+    if (!requestId || !optionId) return;
+    request("respondPermission", {conversation: conversation, requestId: requestId, optionId: optionId});
+  }
+  function resetConversation() {
+    if (busy || sending) return;
+    resetting = true;
+    request("reset", {conversation: conversation}, (result, error) => {
+      resetting = false;
+      if (!error) applySnapshot(result);
     });
   }
   // The result stays staged until Enter accepts the preview. Escape resolves
@@ -308,13 +322,12 @@ Scope {
     stdinEnabled: true
     onStarted: {
       root.revision = -1; root.resetRevision = 0;
-      root.generating = false; root.unloading = false;
-      root.resetting = false; root.unloadPending = false;
+      root.generating = false; root.resetting = false;
       root.initialize();
     }
     stdout: SplitParser { onRead: data => root.acceptLine(data) }
     onExited: {
-      root.generating = false; root.unloading = false; root.sending = false;
+      root.generating = false; root.sending = false;
       const callbacks = root.pending; root.pending = ({});
       for (const id in callbacks) if (callbacks[id].callback) callbacks[id].callback(null, {message: "The assistant service restarted. Check the conversation before sending again."});
       if (root.enabled) restartTimer.restart();

@@ -12,6 +12,8 @@ Item {
   property string searchQuery: ""
   property real textScale: 1
   property real baseSize: 20
+  property real maxWidth: 0
+  property bool saturatedWidth: false
   property color accent: Theme.secondary
   property color textColor: Theme.foreground
   property color selectedTextColor: Theme.background
@@ -32,7 +34,7 @@ Item {
     + "table { border-collapse: collapse; } th,td { padding: 6px; border: 1px solid " + Theme.inactive + "; }"
     + "blockquote { margin-left: 16px; color: " + Theme.secondary + "; }"
     + "</style>"
-  implicitWidth: measurement.implicitWidth
+  implicitWidth: saturatedWidth && maxWidth > 0 ? maxWidth : measurement.implicitWidth
   implicitHeight: editor.implicitHeight + (overflowing ? 12 : 0)
   signal selectedRequested()
   signal textSelectionStarted()
@@ -63,21 +65,31 @@ Item {
     if (editor.selectionStart !== editor.selectionEnd) return;
     displayedHTML = html;
     displayedQuery = searchQuery;
-    renderedHTML = mathRenderer ? mathRenderer.render(html, textScale * root.baseSize / 20) : html;
+    if (!html || html.length < renderedHTML.length) saturatedWidth = false;
+    renderedHTML = mathRenderer && html.indexOf("data-math") >= 0
+      ? mathRenderer.render(html, textScale * root.baseSize / 20) : html;
+    if (!saturatedWidth) {
+      measurement.text = stylesheet + renderedHTML;
+      if (maxWidth > 0 && measurement.implicitWidth >= maxWidth) {
+        saturatedWidth = true;
+        measurement.text = "";
+      }
+    }
   }
   onHtmlChanged: updateDocument()
   onSearchQueryChanged: updateDocument()
-  onTextScaleChanged: updateDocument()
+  onTextScaleChanged: { saturatedWidth = false; updateDocument(); }
+  onMaxWidthChanged: { saturatedWidth = false; updateDocument(); }
   onMathRendererChanged: updateDocument()
   Connections { target: root.mathRenderer; function onRevisionChanged() { Qt.callLater(root.updateDocument); } }
   Component.onCompleted: updateDocument()
 
-  // Intrinsic width is independent of the bubble's constrained width.
+  // Intrinsic width is independent of the bubble's constrained width. Once a
+  // streaming bubble fills maxWidth, updateDocument stops reparsing it.
   Text {
     id: measurement
     visible: false
     textFormat: Text.RichText
-    text: root.stylesheet + root.renderedHTML
     font: editor.font
   }
   Flickable {

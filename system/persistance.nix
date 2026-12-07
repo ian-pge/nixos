@@ -82,7 +82,6 @@
         ".zotero"
         ".config/dconf"
         ".cache"
-        ".pi"
         ".config/herdr"
         ".local/state/herdr"
         ".herdr"

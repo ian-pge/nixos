@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/base64"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -53,10 +55,42 @@ func TestLocalMarkdownDoesNotEmbedResourcesOrUnsafeLinks(t *testing.T) {
 			t.Fatalf("resource/unsafe markup %q in %s", token, rendered)
 		}
 	}
-	for _, token := range []string{"image", "&lt;img", "href=\"https://example.test/", "href=\"mailto:test@example.test\"", "&lt;script&gt;"} {
+	for _, token := range []string{"&lt;img", "href=\"https://example.test/", "href=\"mailto:test@example.test\"", "&lt;script&gt;"} {
 		if !strings.Contains(rendered, token) {
 			t.Fatalf("missing safe representation %q in %s", token, rendered)
 		}
+	}
+	// The image is not embedded in the HTML: the chat shows it below the text.
+	if got := markdownImages(source); !slices.Equal(got, []string{"https://example.test/tracking.png"}) {
+		t.Fatalf("unexpected images: %v", got)
+	}
+}
+
+func TestMarkdownImagesAcceptOnlyLoadableImages(t *testing.T) {
+	home, _ := os.UserHomeDir()
+	source := strings.Join([]string{
+		"![smiley](/tmp/smiley.png)",
+		"![web](https://example.test/cat.jpg)",
+		"![home](~/Pictures/a.webp)",
+		"[capture](file:///home/ian/Pictures/Screenshots/shot.png)",
+		"[document](file:///home/ian/devis.pdf)",
+		"![script](javascript:alert(1))",
+		"![text file](/etc/passwd)",
+		"![remote file](file://evil.example/x.png)",
+		"![missing]()",
+	}, "\n\n")
+	want := []string{
+		"file:///tmp/smiley.png",
+		"https://example.test/cat.jpg",
+		"file://" + home + "/Pictures/a.webp",
+		"file:///home/ian/Pictures/Screenshots/shot.png",
+	}
+	if got := markdownImages(source); !slices.Equal(got, want) {
+		t.Fatalf("markdownImages:\ngot:  %v\nwant: %v", got, want)
+	}
+	rendered := renderMarkdown(source)
+	if strings.Contains(rendered, "smiley") || !strings.Contains(rendered, "text file") || strings.Contains(rendered, "<img") {
+		t.Fatalf("shown images must leave the text, others keep their alt text: %s", rendered)
 	}
 }
 

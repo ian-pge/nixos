@@ -99,6 +99,7 @@ ShellRoot {
       wave.spectrumLevels = levels;
       wait(250);
       const bars = Array.from({length: 19}, (_, i) => findChild(wave, "voiceBar" + i));
+      bars.forEach(bar => compare(bar.opacity, 1));
       const heights = bars.map(bar => bar.height), positions = bars.map(bar => bar.x);
       verify(heights[9] > heights[0]);
       wait(200);
@@ -107,7 +108,10 @@ ShellRoot {
       wave.spectrumLevels = levels; wait(250);
       bars.forEach((bar, i) => fuzzyCompare(bar.height, heights[i], 0.001));
       wave.speechDetected = false; wait(250);
-      bars.forEach(bar => fuzzyCompare(bar.height, wave.barWidth, 0.001));
+      bars.forEach(bar => {
+        fuzzyCompare(bar.height, wave.barWidth, 0.001);
+        compare(bar.opacity, 1);
+      });
       wave.active = false; wave.spectrumLevels = [];
     }
     function test_media_uses_catppuccin_yellow() {

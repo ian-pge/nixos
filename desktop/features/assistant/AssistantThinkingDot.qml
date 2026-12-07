@@ -1,8 +1,8 @@
 import QtQuick
 import QtQuick.Controls
 
-// The thinking level beside the composer: green for the lowest level, red for
-// the highest. A click steps to the next level, like Ctrl+Tab.
+// Mode indicator beside the composer: green for fast Hydrogen, red for deep
+// Neon. A click toggles between the two modes, like Ctrl+Tab.
 AbstractButton {
   id: root
   objectName: "assistantThinkingDot"
@@ -11,9 +11,9 @@ AbstractButton {
   implicitWidth: 22; implicitHeight: 22
   focusPolicy: Qt.NoFocus
   hoverEnabled: true
-  Accessible.name: "Thinking: " + level + " · Ctrl+Tab to change"
+  Accessible.name: "Mode: " + level + " · Ctrl+Tab to switch"
   ToolTip.visible: hovered; ToolTip.delay: 600
-  ToolTip.text: "Thinking: " + level + " (Ctrl+Tab)"
+  ToolTip.text: "Mode: " + level + " (Ctrl+Tab)"
   background: null
   contentItem: Item {
     Rectangle {

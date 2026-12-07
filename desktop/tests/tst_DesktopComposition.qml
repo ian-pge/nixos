@@ -458,7 +458,7 @@ ShellRoot {
           app.coordinator.open(mode, bar.monitorName);
           wait(450);
           compare(bar.reservedTop, expectedReserved);
-          if (mode !== "workspaces") compare(bar.capsule.width, 340);
+          if (mode !== "workspaces") compare(bar.capsule.width, mode === "calendar" ? 460 : 340);
           verifyNonOverlappingSurfaces(bar, surfaces);
         }
       } finally { app.coordinator.close(app.coordinator.mode); restore(); }
@@ -1212,10 +1212,12 @@ ShellRoot {
         }
         compare(findChild(capsule, "voiceDictationIndicator").implicitHeight, bar.blockHeight);
         compare(capsule.panelWidth, 340, "Keep the detailed panels within the compact width limit");
+        compare(capsule.calendarPanelWidth, 460, "The calendar alone gets a wider agenda layout");
         for (const mode of ["calendar", "system", "storage", "audio"]) {
           app.coordinator.open(mode, bar.monitorName);
           verify(capsule.targetHeight > bar.blockHeight);
           compare(capsule.maximumWidth, 340);
+          compare(capsule.targetWidth <= capsule.modeMaximumWidth(mode), true);
         }
       } finally { app.coordinator.close(app.coordinator.mode); }
     }

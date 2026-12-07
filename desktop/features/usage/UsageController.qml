@@ -19,7 +19,7 @@ Scope {
   property list<string> codexCommand: ["codex", "app-server"]
   // A read-only slash command in print mode: no model turn and no saved
   // conversation. Antigravity refreshes its own Google sign-in.
-  property list<string> geminiCommand: ["agy", "-p", "/usage", "--output-format", "stream-json"]
+  property list<string> geminiCommand: ["bash", Qt.resolvedUrl("../../../tools/quickshell/usage/antigravity-usage.sh").toString().replace(/^file:\/\//, "")]
   property string workingDirectory: Quickshell.env("HOME") || Quickshell.workingDirectory
   property int minimumInterval: 60000
   property int refreshInterval: 300000

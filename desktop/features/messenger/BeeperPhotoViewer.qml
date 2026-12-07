@@ -6,7 +6,9 @@ import "./BeeperFormat.js" as Format
 FocusScope {
   id: root
   objectName: "beeperPhotoViewer"
-  required property var beeperData
+  // Only "save a copy" needs the messenger backend; local and web images
+  // from other panels display without it.
+  property var beeperData: null
   property var attachment: null
   property Item previewOrigin: null
   property bool active: true
@@ -87,7 +89,7 @@ FocusScope {
   }
   // d keeps a copy in the download folder; the backend never replaces a file.
   function save() {
-    if (!active || !visible || !attachment || saving) return;
+    if (!active || !visible || !attachment || saving || !beeperData) return;
     saving = true; notice = "Saving…"; noticeFailed = false; noticeTimer.stop();
     const source = media.sourceReady ? media.sourceUrl : Format.attachmentSource(attachment);
     beeperData.request("saveAttachment", {url: source, fileName: attachment.fileName || "", mimeType: attachment.mimeType || ""}, (result, error) => {

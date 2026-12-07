@@ -27,6 +27,8 @@ Rectangle {
   property real barTopInset: 10
   // Panel readability is independent of the number of workspace buttons.
   readonly property real panelWidth: 340
+  // The calendar shows a seven-column grid plus agenda rows: it gets more room.
+  readonly property real calendarPanelWidth: 460
   readonly property bool notificationActive: services.notifications.visible
     && monitorName === services.notifications.targetMonitor
   readonly property bool dictationOverlayActive: services.dictation.active
@@ -103,7 +105,7 @@ Rectangle {
     ? voiceDictationIndicator.implicitWidth
     : root.systemPanelActive ? maximumWidth
     : root.storagePanelActive ? maximumWidth
-    : root.calendarActive ? maximumWidth
+    : root.calendarActive ? calendarMaximumWidth
     : root.audioSelectorActive ? audioSelector.implicitWidth
     : root.appLauncherActive ? appLauncher.implicitWidth
     : root.updateSelectorActive ? updateSelector.implicitWidth
@@ -114,9 +116,10 @@ Rectangle {
     : root.brightnessOverlayActive ? brightnessIndicator.implicitWidth
     : workspaceSwitcher.implicitWidth
   readonly property real maximumWidth: Math.min(panelWidth, parent ? parent.width : panelWidth)
+  readonly property real calendarMaximumWidth: Math.min(calendarPanelWidth, parent ? parent.width : calendarPanelWidth)
   readonly property real workspaceMaximumWidth: parent ? parent.width : workspaceSwitcher.implicitWidth
   readonly property real targetWidth: Math.min(preferredWidth,
-    targetMode === "workspaces" ? workspaceMaximumWidth : maximumWidth)
+    modeMaximumWidth(targetMode))
   readonly property real targetHeight: root.notificationActive
     ? notificationPopup.implicitHeight : root.dictationOverlayActive
     ? voiceDictationIndicator.implicitHeight
@@ -235,12 +238,17 @@ Rectangle {
       : Morph.outgoing(startOpacity, transitionProgress);
   }
 
+  function modeMaximumWidth(mode) {
+    return mode === "workspaces" ? workspaceMaximumWidth
+      : mode === "calendar" ? calendarMaximumWidth : maximumWidth;
+  }
+
   function naturalContentWidth(mode) {
     // A special workspace adds a slot to an already visible row. Follow that
     // slot's shared morph instead of instantly compressing all existing glyphs.
     return Math.min(mode === "workspaces" ? workspaceSwitcher.presentedImplicitWidth
       : contentViews[mode].implicitWidth,
-      mode === "workspaces" ? workspaceMaximumWidth : maximumWidth);
+      modeMaximumWidth(mode));
   }
 
   function contentLayoutWidth(mode) {
@@ -523,7 +531,7 @@ Rectangle {
     x: (parent.width - width) / 2
     y: (parent.height - height) / 2
     width: root.contentLayoutWidth("calendar")
-    implicitWidth: root.maximumWidth
+    implicitWidth: root.calendarMaximumWidth
     height: implicitHeight
     transform: MorphScale { surface: root; content: calendarPanel }
     opacity: root.contentOpacity("calendar")

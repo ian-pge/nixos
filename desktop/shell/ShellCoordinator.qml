@@ -78,6 +78,7 @@ Scope {
         services.calendar.weather.beginCalendarSession();
       }
       services.calendar.weather.refreshIfNeeded();
+      services.calendar.agenda?.refresh();
     } else if (kind === "launcher") {
       if (previous !== "launcher") services.appLauncher.setQuery("");
       services.appLauncher.refreshResults();

@@ -57,7 +57,7 @@ try {
     'tst_Icon.qml', 'tst_DimmingPolicy.qml', 'tst_PanelBackdrop.qml', 'tst_BeeperAttachmentPicker.qml', 'tst_BeeperHistory.qml', 'tst_MessengerController.qml', 'tst_LauncherControllers.qml', 'tst_NetworkControllers.qml',
     'tst_UpdateControllers.qml', 'tst_CompactCapsules.qml', 'tst_FeatureControllers.qml', 'tst_BatteryRelayData.qml', 'tst_FastPairBatteryData.qml', 'tst_CollectorLifecycle.qml',
     'tst_ShellCoordinator.qml', 'tst_SystemData.qml', 'tst_UsageController.qml', 'tst_UsageBlock.qml', 'tst_EarbudBatteryWidget.qml', 'tst_CalendarNotch.qml', 'tst_StorageController.qml',
-    'tst_WeatherData.qml', 'tst_NotificationData.qml', 'tst_NotificationPopup.qml', 'tst_WorkspaceSwitcher.qml',
+    'tst_WeatherData.qml', 'tst_AgendaData.qml', 'tst_NotificationData.qml', 'tst_NotificationPopup.qml', 'tst_WorkspaceSwitcher.qml',
     '../pill-test.qml', '../selection-test.qml'])
     await qml(file);
   await qml('tst_AssistantMarkdown.qml');

@@ -167,6 +167,9 @@ sans commande périodique, découverte Bluetooth ou modification du routage audi
 Le plafond des widgets centraux vient de `CentralCapsule.panelWidth`, borné par
 la largeur de la fenêtre. Il reste indépendant du nombre de workspaces : les
 boutons d'un écran ne doivent pas rétrécir les panneaux détaillés.
+Seul le calendrier a son propre plafond, `CentralCapsule.calendarPanelWidth`
+(460 px, lui aussi borné par la fenêtre) : sa grille de sept colonnes, la météo
+et les lignes de l'agenda Google y gagnent en lisibilité.
 Mesurer le contenu à sa largeur cible, pas à
 sa largeur animée : sinon les retours à la ligne font gonfler puis rétrécir les
 notifications et panneaux pendant leur ouverture.
@@ -176,7 +179,8 @@ barre : hauteur de 41 px à l'échelle actuelle (115 %), avec contenu, marges et
 utile proportionnés. Volume, luminosité, musique, dictée et Bluetooth suivent cette
 règle ; Wi-Fi et updates ne l'appliquent qu'à leur état compact. Le speed test,
 les listes détaillées, le calendrier, le système, le stockage, les lanceurs et
-les notifications conservent leur échelle, sous le plafond central défini par `CentralCapsule.panelWidth`.
+les notifications conservent leur échelle, sous le plafond central défini par `CentralCapsule.panelWidth` (le calendrier
+sous `calendarPanelWidth`).
 Ne pas agrandir ces panneaux ni ajouter un défilement pour aligner une capsule.
 La forme d'onde du chat garde son échelle indépendante de celle de la dictée en barre.
 
@@ -260,31 +264,34 @@ Le chat est centré dans la zone de travail. Les marges externes de
 `BeeperBubble` correspondent aux `general.gaps_out` de Hyprland ; les maintenir
 cohérentes. Son contenu garde sa mise en page finale pendant la transformation.
 
-### Encoche du bas et Qwen
+### Encoche du bas et Gemini
 
 L'encoche noire date/heure/météo est une seule surface (`BottomNotch`) qui
 possède sa géométrie, son fond à épaules concaves et son `GlassShape`.
-`CalendarNotch` n'y est qu'un contenu sans fond. Ouvrir Qwen agrandit cette
+`CalendarNotch` n'y est qu'un contenu sans fond. Ouvrir Gemini agrandit cette
 surface vers le haut, bord inférieur fixe, avec le langage de la capsule centrale :
 taille OutCubic de `Morph.duration`, fondus temporels `Morph.incoming/outgoing`
 qui repartent des opacités affichées, `MorphScale` indépendant sur chaque axe.
 Le panneau est mis en page à sa taille finale ; ne jamais le faire suivre les
 bords animés. Le clic gauche reste le calendrier, le clic droit et Cmd+I ouvrent
-Qwen. Le masque d'entrée suit la surface animée.
+Gemini. Le masque d'entrée suit la surface animée.
 
 Un `AssistantData` et un processus `quickshell-assistant` servent toute la
 session ; chaque écran n'active que sa vue. Fermer l'encoche n'interrompt pas une
-réponse. Deux agents pi, chacun avec sa conversation, sa session et son brouillon :
-Qwen local en lecture seule, OpenAI avec tous les outils. La liste d'outils est
-fixée au lancement de chaque pi, jamais par la conversation : ne pas faire passer
-Qwen par `set_model` sur le processus OpenAI. Pas de barre d'en-tête : une conversation vide affiche
-au centre le logo, le nom et l'accès du modèle. Basculer (Tab dans l'historique ou
-en mode normal Vim, jamais en insertion ; clic sur le logo) vide immédiatement l'historique affiché avant de charger l'autre :
-un message ne doit jamais apparaître sous le logo de l'autre modèle, et aucune
-conversation n'est envoyée à l'autre modèle. Le logo change sans animation. Le niveau de réflexion est un gros point à droite
-du champ de saisie, raccourci d'autant : vert au plus bas, rouge au plus haut,
-jaune et pêche entre les deux (Ctrl+Tab, ou clic). Qwen n'a que off/on (Ollama
-reçoit `reasoning_effort` `none` ou `high`) ; OpenAI va de low à xhigh.
+réponse. Le chat passe uniquement par Antigravity ACP (`agy acp`), lancé à la
+demande dans son dossier de session dédié (`sessions/gemini/`), avec les outils
+Google Workspace fournis par le pont MCP local `quickshell-workspace-mcp`. Pas de
+barre d'en-tête : une conversation vide affiche au centre le logo Gemini, son nom
+et le mode actif. Le bouton de reset (balai, `Ctrl+S`) réinitialise la
+conversation et sa session ACP en conservant le brouillon. Le sélecteur de mode
+est un gros point à droite du champ de saisie, raccourci d'autant (`Ctrl+Tab` ou
+clic) : vert pour **Gemini 4 Hydrogen** rapide (`low`, défaut), rouge pour
+**Gemini 4 Neon** en réflexion poussée (`xhigh`). Le basculement met à jour à la
+fois `model` et `thought_level` sur la session ACP active via
+`session/set_config_option`. Lorsqu'une action demande validation
+(`session/request_permission`), le chat est flouté en arrière-plan et une carte
+centrée affiche l'action proposée (`Entrée` accepte, `Échap` refuse, sans texte
+d'instructions).
 L'encoche et la messagerie sont exclusives,
 comme l'encoche et les panneaux clavier du haut ; les retours passifs (volume, luminosité, notifications, média, dictée)
 coexistent. Le focus suit la règle du chat : `HyprlandFocusGrab` sans lien avec
@@ -299,10 +306,10 @@ ne remplace jamais un état plus récent, et une réinitialisation invalide les 
 en vol. L'historique ancré en bas suit le streaming ; un geste vers le haut libère
 l'ancre, et une page plus ancienne conserve la position de lecture.
 
-La correction Ctrl+Alt+Tab de la messagerie et de l'extension Chrome passe aussi
-par `quickshell-assistant`, toujours vers Qwen local et sans pi : un seul moteur
-et un seul nom de modèle. Le texte
-part seul, sans historique, et n'est appliqué qu'au brouillon, curseur et focus
+Les corrections orthographiques de la messagerie et de l'extension Chrome passent
+aussi par `quickshell-assistant` : `Ctrl+Alt+Tab` vers Qwen local (Ollama) et
+`Alt+Tab` vers GPT via un `codex-acp` éphémère en lecture seule. Le texte part
+seul, sans historique, et n'est appliqué qu'au brouillon, curseur et focus
 inchangés.
 
 ## Couleurs et verre
@@ -401,8 +408,8 @@ Les détails de protocole et de persistance appartiennent au
 ### Pagination, modèles et défilement
 
 La messagerie n'affiche que du texte brut et des cartes de liens ; aucun contenu
-Beeper n'est interprété comme du HTML. Qwen vit dans l'encoche du bas (voir
-[Encoche du bas et Qwen](#encoche-du-bas-et-qwen)) ; le backend Beeper ne
+Beeper n'est interprété comme du HTML. Gemini vit dans l'encoche du bas (voir
+[Encoche du bas et Gemini](#encoche-du-bas-et-gemini)) ; le backend Beeper ne
 contacte jamais Ollama.
 
 `KeyedListModel` réconcilie les snapshots par identité. Remplacer tout le modèle
@@ -905,8 +912,8 @@ Les cadrans montrent le pourcentage restant. Une seule rangée présente
 GPT/Codex, Claude puis Gemini, avec à droite de chaque logo
 les comptes à rebours du reset automatique : jours arrondis au plus proche dès
 24 heures, heures et minutes uniquement en dessous de 24 heures (`4h05`).
-GPT garde une ligne de 20 px. Les doubles anneaux empilent deux lignes de
-16 px : cinq heures en haut, semaine en bas, chacune dans la couleur de son
+Tous les comptes à rebours utilisent la même taille de police (13 unités à l’échelle de la barre).
+GPT affiche une ligne. Les doubles anneaux empilent deux lignes, cinq heures en haut et semaine en bas, chacune dans la couleur de son
 anneau. Pas de réduction automatique. L'horloge partagée le recalcule chaque
 minute. Sans date future de reset, la ligne concernée disparaît et l'autre reste centrée. Le compte à rebours
 apparaît automatiquement dès que le fournisseur donne une échéance future. Chaque
@@ -968,3 +975,20 @@ envoyer de messages, ni modifier les réseaux, ni installer/nettoyer le système
 Les détails déjà couverts par le code et ses assertions ne nécessitent pas
 une nouvelle copie documentaire ; ajouter ici le motif d'un choix ou le piège
 que cette vérification protège.
+
+## Agenda Google dans le calendrier
+
+`AgendaData` lance `quickshell-agenda` à l'ouverture du calendrier (au plus une
+fois par minute) et toutes les dix minutes. Dans la grille, un jour qui a des
+événements ou des tâches montre jusqu'à trois points de couleur sous la météo ;
+seules les semaines concernées gagnent cette bande de 9 px. Les couleurs Google
+sont ramenées à l'accent Catppuccin Macchiato de teinte la plus proche, les gris
+à Subtext 0 ; les tâches utilisent le bleu. Sur une cellule pleine (aujourd'hui,
+sélection), les points passent en Crust comme le reste du contenu.
+
+Le détail d'un jour liste l'agenda au-dessus de la météo horaire, cinq lignes et
+demie au plus avec défilement à la souris. Ordre : journées entières, événements
+par heure (un événement commencé la veille d'abord), puis tâches. Aujourd'hui
+ajoute les tâches en retard (en rouge) et celles sans date. Lecture seule : aucun
+clic ne modifie Google. Un agenda non connecté se signale dans ce détail et en
+pied de calendrier, sans masquer la météo.

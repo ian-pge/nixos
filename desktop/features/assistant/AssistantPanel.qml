@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
 import "../../ui"
@@ -7,7 +8,7 @@ import "../../ui/Theme.js" as Theme
 import "../../ui/Morph.js" as Morph
 import "./AssistantFormat.js" as Format
 
-// The Qwen and OpenAI conversations inside the expanded bottom notch. Data and requests
+// The assistant conversations inside the expanded bottom notch. Data and requests
 // belong to AssistantData; this view owns focus, scrolling and shortcuts.
 FocusScope {
   id: root
@@ -16,9 +17,19 @@ FocusScope {
   property bool passive: false
   property bool windowFocused: false
   readonly property bool showingCorrection: !!assistantData.correction
+  readonly property var activePermission: {
+    for (let i = messages.length - 1; i >= 0; --i) {
+      const m = messages[i];
+      if (m && !m.isSender && m.state === "generating" && m.permission) return m.permission;
+    }
+    return null;
+  }
+  readonly property bool showingPermission: !!activePermission && !showingCorrection
+  property string submittedPermissionID: ""
+  property bool restoreComposerAfterPermission: false
   readonly property real correctionHeight: correctionReport.implicitHeight
   property bool vimEditing: true
-  readonly property color accent: assistantData.current.accent
+  readonly property color accent: assistantData.accent
   readonly property var messages: assistantData.messages
   property int messageIndex: -1
   readonly property var selectedMessage: messageIndex >= 0 && messageIndex < messages.length ? messages[messageIndex] : null
@@ -53,7 +64,28 @@ FocusScope {
   // Tests replace the system clipboard and the link opener.
   property var clipboardWriter: text => { Quickshell.clipboardText = text; }
   property var linkOpener: url => Qt.openUrlExternally(url)
-  readonly property bool canUseShortcuts: active && windowFocused && !helpOpen && !showingCorrection
+  // With a host photo window (the messenger's full-monitor viewer), a clicked
+  // image opens there and h / l step through the conversation's images.
+  // Without one, it opens in the default viewer.
+  property bool externalViewer: false
+  property var viewerUrls: []
+  property int viewerIndex: -1
+  readonly property bool viewerOpen: viewerIndex >= 0 && viewerIndex < viewerUrls.length
+  readonly property var viewerAttachment: viewerOpen ? ({
+    type: "image", srcURL: viewerUrls[viewerIndex],
+    fileName: decodeURIComponent(String(viewerUrls[viewerIndex]).split(/[?#]/)[0].split("/").pop())
+  }) : null
+  function openImage(url, urls) {
+    if (!externalViewer) { linkOpener(url); return; }
+    const all = urls || messages.reduce((list, message) => list.concat(message.images || []), []);
+    viewerUrls = all.includes(url) ? all : [url];
+    viewerIndex = viewerUrls.indexOf(url);
+  }
+  function stepViewer(delta) {
+    if (viewerOpen) viewerIndex = Math.max(0, Math.min(viewerUrls.length - 1, viewerIndex + delta));
+  }
+  function closeViewer() { viewerIndex = -1; viewerUrls = []; }
+  readonly property bool canUseShortcuts: active && windowFocused && !helpOpen && !showingCorrection && !showingPermission
   readonly property bool canUseComposerShortcuts: canUseShortcuts && composer.activeFocus && !composer.inputMethodComposing
   readonly property bool canUseMessageShortcuts: canUseShortcuts && !composer.activeFocus && !searchField.activeFocus
   signal closeRequested()
@@ -68,8 +100,25 @@ FocusScope {
   }
   function clearTextSelection() { textSelectionOwner?.clearTextSelection(); textSelectionOwner = null; }
   function copyText(text, confirmation) { clipboardWriter(text); showNotice(confirmation); }
+  function decidePermission(allow) {
+    const perm = activePermission;
+    if (!perm || !perm.requestId || submittedPermissionID === perm.requestId) return;
+    const opts = perm.options || [];
+    if (!opts.length) return;
+    const wantPrefix = allow ? "allow" : "reject";
+    const exactKind = allow ? "allow_once" : "reject_once";
+    const fallbackId = allow ? "allow" : "deny";
+    const chosen = opts.find(o => o.kind === exactKind)
+      || opts.find(o => String(o.kind || "").startsWith(wantPrefix))
+      || opts.find(o => o.id === fallbackId)
+      || (allow ? opts[0] : opts[opts.length - 1]);
+    if (!chosen || !chosen.id) return;
+    submittedPermissionID = perm.requestId;
+    assistantData.respondPermission(perm.requestId, chosen.id);
+  }
   function submit() {
     if (correctingSpelling || showingCorrection) { assistantData.decideCorrection(true); return; }
+    if (showingPermission) { decidePermission(true); return; }
     if (assistantData.sendMessage()) { composerExpanded = false; clearTextSelection(); clearMessageSelection(); }
   }
   // y: the mouse selection, else the selected message's Markdown source.
@@ -82,6 +131,11 @@ FocusScope {
     if (!links.length) { showNotice("This message has no link"); return; }
     showNotice(linkOpener(links[0]) === false ? "Could not open this link"
       : links.length > 1 ? "Opened the first of " + links.length + " links" : "Link opened");
+  }
+  function openSelectedImage() {
+    const images = selectedMessage?.images || [];
+    if (!images.length) { showNotice("This message has no image"); return; }
+    openImage(images[0]);
   }
   function itemFor(index) { return index >= 0 ? rows.itemAt(index) : null; }
   function reveal(index, center) {
@@ -107,7 +161,7 @@ FocusScope {
   function scrollTo(y) { programmaticScroll = true; history.contentY = y; programmaticScroll = false; }
   // Following takes over from a wheel glide still heading for the old end.
   function scrollToEnd() { wheel.reset(); column.forceLayout(); scrollTo(Math.max(0, history.contentHeight - history.height)); }
-  function followLatest() { if (active && pinLatest) scrollToEnd(); }
+  function followLatest() { if (active && pinLatest) { wheel.reset(); scrollTo(Math.max(0, history.contentHeight - history.height)); } }
   function changeTextSize(steps) {
     const size = steps === 0 ? 18 : assistantData.textSize + steps * 2;
     const atEnd = pinLatest;
@@ -187,27 +241,15 @@ FocusScope {
       } finally { correctingSpelling = false; }
     }, provider);
   }
-  // Each model keeps its own conversation and draft; switching never sends
-  // one conversation to the other model.
-  function switchModel(delta) {
-    if (!active) return;
-    const inComposer = composer.activeFocus;
-    clearTextSelection(); clearMessageSelection();
-    if (searchOpen) closeSearch();
-    composerExpanded = false; helpOpen = false;
-    assistantData.cycleConversation(delta);
-    pinLatest = true;
-    // From Vim's normal mode the caret stays in the composer.
-    if (!inComposer) focusNavigation();
-  }
-  // Ctrl+Tab: Qwen thinks or not; OpenAI steps from low to extra high.
+  // Ctrl+Tab toggles between fast Hydrogen and deep Neon modes.
   function cycleThinking(delta) {
     if (!active) return;
     root.assistantData.cycleThinking(delta);
-    showNotice("Thinking · " + root.assistantData.thinkingName);
+    showNotice("Mode · " + root.assistantData.thinkingName);
   }
   function handleEscape() {
     if (showingCorrection) { assistantData.decideCorrection(false); return; }
+    if (showingPermission) { decidePermission(false); return; }
     if (helpOpen) helpOpen = false;
     else if (selectedText) clearTextSelection();
     else if (searchOpen) closeSearch();
@@ -217,6 +259,7 @@ FocusScope {
   }
 
   onActiveChanged: {
+    if (!active) closeViewer();
     if (active) {
       pinLatest = true; Qt.callLater(scrollToEnd);
       if (!passive) Qt.callLater(showingCorrection ? focusNavigation : compose);
@@ -260,11 +303,21 @@ FocusScope {
       root.pinLatest = true;
       if (root.active) root.showNotice("Conversation reset");
     }
-    function onConversationSwitched() { root.spellingUndo = null; root.pinLatest = true; Qt.callLater(root.scrollToEnd); }
-    function onModelUnloaded() { if (root.active) root.showNotice("Model unloaded · Next message will reload it"); }
   }
 
   Item { id: navigationFocus; focus: true }
+  onActivePermissionChanged: {
+    if (!activePermission || activePermission.requestId !== submittedPermissionID) submittedPermissionID = "";
+  }
+  onShowingPermissionChanged: {
+    if (showingPermission) {
+      restoreComposerAfterPermission = composer.activeFocus;
+      if (activeFocus) navigationFocus.forceActiveFocus();
+    } else if (restoreComposerAfterPermission) {
+      restoreComposerAfterPermission = false;
+      if (active && windowFocused && !showingCorrection && !helpOpen) Qt.callLater(compose);
+    }
+  }
   onShowingCorrectionChanged: if (showingCorrection && activeFocus) navigationFocus.forceActiveFocus()
   Shortcut {
     sequences: ["Return", "Enter"]; context: Qt.ApplicationShortcut; autoRepeat: false
@@ -276,9 +329,26 @@ FocusScope {
     enabled: root.active && root.windowFocused && root.showingCorrection
     onActivated: root.assistantData.decideCorrection(false)
   }
+  Shortcut {
+    sequences: ["Return", "Enter"]; context: Qt.ApplicationShortcut; autoRepeat: false
+    enabled: root.active && root.windowFocused && root.showingPermission
+    onActivated: root.decidePermission(true)
+  }
+  Shortcut {
+    sequence: "Escape"; context: Qt.ApplicationShortcut; autoRepeat: false
+    enabled: root.active && root.windowFocused && root.showingPermission
+    onActivated: root.decidePermission(false)
+  }
   Keys.onPressed: event => {
     if (!root.active || !root.windowFocused) return;
     if (event.key === Qt.Key_Escape) { root.handleEscape(); event.accepted = true; return; }
+    if (root.showingPermission) {
+      if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+        if (!event.isAutoRepeat) root.decidePermission(true);
+      }
+      event.accepted = true;
+      return;
+    }
     if (root.helpOpen) { event.accepted = true; return; }
     if (composer.activeFocus || searchField.activeFocus) return;
     if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_C && root.selectedText) {
@@ -291,8 +361,8 @@ FocusScope {
     else if (key === "G") { root.pinLatest = true; root.clearMessageSelection(); root.scrollToEnd(); event.accepted = true; }
     else if (key === "y") { if (!event.isAutoRepeat) root.yank(); event.accepted = true; }
     else if (key === "l" && root.selectedMessage) { if (!event.isAutoRepeat) root.openSelectedLink(); event.accepted = true; }
+    else if (key === "o" && root.selectedMessage) { if (!event.isAutoRepeat) root.openSelectedImage(); event.accepted = true; }
     else if (key === "/") { root.openSearch(); event.accepted = true; }
-    else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) { if (!event.isAutoRepeat) root.switchModel(event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier) ? -1 : 1); event.accepted = true; }
     else if (key === "?") { if (!event.isAutoRepeat) root.helpOpen = true; event.accepted = true; }
     else if (key === "i" || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { root.compose(); event.accepted = true; }
   }
@@ -300,11 +370,6 @@ FocusScope {
     sequence: "Ctrl+S"; context: Qt.ApplicationShortcut; autoRepeat: false
     enabled: root.canUseShortcuts && composerSurface.canReset
     onActivated: root.assistantData.resetConversation()
-  }
-  Shortcut {
-    sequence: "Ctrl+D"; context: Qt.ApplicationShortcut; autoRepeat: false
-    enabled: root.canUseShortcuts && composerSurface.canUnload
-    onActivated: root.assistantData.unloadModel()
   }
   Shortcut {
     sequence: "Ctrl+Tab"; context: Qt.ApplicationShortcut; autoRepeat: false
@@ -369,11 +434,22 @@ FocusScope {
   Shortcut { sequence: "Ctrl+-"; context: Qt.ApplicationShortcut; enabled: root.canUseShortcuts; onActivated: root.changeTextSize(-1) }
   Shortcut { sequence: "Ctrl+0"; context: Qt.ApplicationShortcut; enabled: root.canUseShortcuts; onActivated: root.changeTextSize(0) }
 
-  ColumnLayout {
-    id: layout
+  Item {
+    id: chatSurface
+    objectName: "assistantChatSurface"
+    anchors.fill: parent
     visible: !root.showingCorrection
-    anchors { fill: parent; leftMargin: 22; rightMargin: 22; topMargin: 16; bottomMargin: 18 }
-    spacing: 10
+    layer.enabled: root.showingPermission
+    layer.effect: MultiEffect {
+      blurEnabled: true
+      blur: 0.72
+      blurMax: 32
+      autoPaddingEnabled: false
+    }
+    ColumnLayout {
+      id: layout
+      anchors { fill: parent; leftMargin: 22; rightMargin: 22; topMargin: 16; bottomMargin: 18 }
+      spacing: 10
     Rectangle {
       id: searchBar
       objectName: "assistantSearchBar"
@@ -474,32 +550,35 @@ FocusScope {
               textScale: root.textScale
               accent: root.accent
               assistantName: root.assistantData.title
-              logo: root.assistantData.current.logo
+              modelKey: root.assistantData.conversation
               selected: index === root.messageIndex
               searchQuery: root.activeQuery
               currentMatch: !!root.currentMatchID && row.id === root.currentMatchID
               onSelectedRequested: { root.messageIndex = index; root.focusNavigation(); }
               onTextSelectionStarted: root.claimTextSelection(bubble)
               onOpenRequested: url => root.linkOpener(url)
+              onImageRequested: url => root.openImage(url)
               // Only new messages arriving at the end animate, never a page.
               Component.onCompleted: if (root.active && root.pinLatest && root.assistantData.sending && index >= root.messages.length - 2) playArrival()
             }
           }
         }
       }
-      // An empty conversation shows only the model: logo, name and access.
-      // Tab or a click switches model; the logo changes without animation.
+      // An empty conversation shows the Gemini mark, name and status.
       Row {
         id: modelCard
         objectName: "assistantModelCard"
         anchors.centerIn: parent
         spacing: 20
         visible: root.messages.length === 0
-        AssistantModelSwitch {
+        Image {
+          objectName: "assistantModelLogo"
           anchors.verticalCenter: parent.verticalCenter
-          size: 76
-          model: root.assistantData.current
-          onClicked: root.switchModel(1)
+          width: 58; height: 58
+          source: Format.modelIcon(root.assistantData.conversation, root.accent)
+          sourceSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))
+          fillMode: Image.PreserveAspectFit
+          smooth: true
         }
         Column {
           anchors.verticalCenter: parent.verticalCenter
@@ -513,7 +592,6 @@ FocusScope {
           Text {
             objectName: "assistantStatus"
             text: !root.assistantData.available ? "Assistant service starting…"
-              : root.assistantData.unloading || root.assistantData.unloadPending ? "Unloading from GPU…"
               : root.assistantData.resetting ? "Resetting…" : root.assistantData.modelLabel
             textFormat: Text.PlainText
             color: Theme.secondary
@@ -579,7 +657,8 @@ FocusScope {
         accent: root.accent
         onSubmitRequested: root.submit()
         onCopyRequested: text => root.copyText(text, "Text copied")
-        onSwitchRequested: delta => root.switchModel(delta)
+        onOpenRequested: url => root.linkOpener(url)
+        onImageRequested: (url, urls) => root.openImage(url, urls)
       }
       AssistantThinkingDot {
         // Centered on the composer's buttons, which stay at its bottom.
@@ -590,6 +669,13 @@ FocusScope {
         onClicked: root.cycleThinking(1)
       }
     }
+    }
+  }
+  AssistantPermission {
+    anchors.fill: parent
+    permission: root.showingPermission ? root.activePermission : null
+    accent: root.accent
+    textScale: root.textScale
   }
   AssistantCorrection {
     id: correctionReport
@@ -601,7 +687,7 @@ FocusScope {
   // Ctrl+wheel zooms the text; plain wheel stays with the history.
   WheelHandler {
     target: null
-    enabled: root.active && !root.helpOpen
+    enabled: root.active && !root.helpOpen && !root.showingPermission
     acceptedModifiers: Qt.ControlModifier
     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
     onWheel: event => { root.zoomWheel(event.angleDelta.y, event.pixelDelta.y); event.accepted = true; }
@@ -621,10 +707,9 @@ FocusScope {
           "CONVERSATION",
           "Enter     Send · Shift + Enter     New line",
           "Ctrl + s     Reset conversation and context (draft kept)",
-          "Tab / Shift + Tab     Switch between Qwen and OpenAI (outside the draft)",
-          "Ctrl + Tab / + Shift     Thinking: Qwen on / off · OpenAI low → extra high",
-          "Ctrl + d     Unload Qwen from the GPU",
-          "Send button during a reply     Stop the reply",
+          "Ctrl + Tab / + Shift     Mode: Hydrogen (fast) ↔ Neon (deep)",
+          "Enter during a reply     Queue the message · again, empty     Stop and send it",
+          "Send button during a reply, empty composer     Stop the reply",
           "Ctrl + Space     Expand / restore the writing area",
           "Alt + Tab     Correct with GPT · Ctrl + Alt + Tab     Qwen · + Shift: undo",
           "Ctrl + h / Ctrl + l     Messages / composer",
@@ -632,6 +717,7 @@ FocusScope {
           "Ctrl + j / k  or  j / k     Select the next / previous message",
           "y     Copy the selection, else the message's Markdown",
           "l     Open the message's first link · G     Latest message",
+          "o     Open the message's image · then h / l     Other images · o / Esc     Close",
           "Ctrl + /  or  /     Search · n / N or Ctrl + j / k     Next / previous match",
           "Ctrl + + / − / 0, Ctrl + wheel     Text size",
           "Esc     Step back, then fold into the clock · Cmd + I     Toggle"

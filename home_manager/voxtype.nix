@@ -50,8 +50,8 @@ in {
       };
 
       output = {
-        mode = "type";
-        type_delay_ms = 5;
+        mode = "paste";
+        restore_clipboard = false;
         pre_type_delay_ms = 0;
         paste_keys = "shift+insert";
         driver_order = [

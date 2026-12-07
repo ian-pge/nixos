@@ -97,9 +97,6 @@
 
   startVoiceDictation = ''
     function()
-      if quickshell_cycle_keyboard_cheatsheet(false) then
-        return
-      end
       hl.exec_cmd("${voxtypePackage}/bin/voxtype record start")
       hl.dispatch(hl.dsp.submap("voxtype"))
     end
@@ -232,15 +229,6 @@ in {
         (mainKey "TAB")
         startVoiceDictation
         {})
-      (mkBind
-        (mainKey "SHIFT + TAB")
-        ''          function()
-                    if quickshell_cycle_keyboard_cheatsheet(true) then
-                      return { ok = true }
-                    end
-                    return { ok = false, pass_event = true }
-                  end''
-        {auto_consuming = true;})
       (mkBind (mainKey "CONTROL + h") ''hl.dsp.window.resize({ x = -50, y = 0, relative = true })'' {repeating = true;})
       (mkBind (mainKey "CONTROL + j") ''hl.dsp.window.resize({ x = 0, y = 50, relative = true })'' {repeating = true;})
       (mkBind (mainKey "CONTROL + k") ''hl.dsp.window.resize({ x = 0, y = -50, relative = true })'' {repeating = true;})

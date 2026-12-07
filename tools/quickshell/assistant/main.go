@@ -1,5 +1,5 @@
-// quickshell-assistant serves the Qwen and OpenAI conversations of the
-// Quickshell bottom notch through pi, and the local spelling correction.
+// quickshell-assistant serves the Gemini chat of the Quickshell bottom notch
+// through Antigravity ACP and shares the spelling correction engine.
 package main
 
 import (
@@ -46,31 +46,35 @@ func safeError(err error) *rpcError {
 }
 
 type parameters struct {
-	Action       string `json:"action"`
-	ReportID     string `json:"reportId"`
-	Status       string `json:"status"`
-	Review       bool   `json:"review"`
-	Conversation string `json:"conversation"`
-	Text         string `json:"text"`
-	Query        string `json:"query"`
-	Cursor       string `json:"cursor"`
-	Level        string `json:"level"`
+	Action       string   `json:"action"`
+	ReportID     string   `json:"reportId"`
+	Status       string   `json:"status"`
+	Review       bool     `json:"review"`
+	Conversation string   `json:"conversation"`
+	Text         string   `json:"text"`
+	Query        string   `json:"query"`
+	Cursor       string   `json:"cursor"`
+	Level        string   `json:"level"`
+	RequestID    string   `json:"requestId"`
+	OptionID     string   `json:"optionId"`
+	Images       []string `json:"images"`
 }
 
 type backend struct {
-	mu        sync.Mutex
-	writeMu   sync.Mutex
-	out       io.Writer
-	ctx       context.Context
-	stateDir  string
-	state     *diskState
-	chatURL   string
-	piCommand []string
-	// Screenshot folder, relative to the home folder or absolute; empty: none.
-	screenshots      string
-	workDir          string
+	mu               sync.Mutex
+	writeMu          sync.Mutex
+	out              io.Writer
+	ctx              context.Context
+	stateDir         string
+	settingsPath     string
+	readClipboard    func(ctx context.Context, args ...string) ([]byte, error)
+	state            *diskState
+	chatURL          string
+	acpCommands      map[string][]string
+	acpJobs          sync.WaitGroup
+	streamInterval   time.Duration
+	permSeq          uint64
 	runtimes         map[string]*conversationRuntime
-	unloading        bool
 	revision         uint64
 	correcting       bool
 	correction       object
@@ -80,6 +84,7 @@ type backend struct {
 
 func main() {
 	nativeCorrection := flag.Bool("correction-native", false, "Chrome native messaging host for local spelling correction")
+	workspaceMCP := flag.Bool("workspace-mcp", false, "Local MCP stdio server (arg: gmail|calendar|tasks|beeper, or login CLIENT.json)")
 	flag.Bool("stdio", true, "JSONL protocol on stdin/stdout (default)")
 	flag.Parse()
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -87,6 +92,24 @@ func main() {
 	if *nativeCorrection {
 		if err := serveNativeCorrection(ctx, os.Stdin, os.Stdout, ""); err != nil {
 			fmt.Fprintln(os.Stderr, "Native correction request failed.")
+		}
+		return
+	}
+	if *workspaceMCP {
+		service := "gmail"
+		if flag.NArg() > 0 {
+			service = flag.Arg(0)
+		}
+		if service == "login" {
+			if err := workspaceLogin(ctx, flag.Arg(1), os.Stderr); err != nil {
+				fmt.Fprintln(os.Stderr, "Google login failed:", err)
+				os.Exit(1)
+			}
+			return
+		}
+		if err := serveWorkspaceMCP(ctx, service, os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintf(os.Stderr, "Workspace MCP (%s) failed: %v\n", service, err)
+			os.Exit(1)
 		}
 		return
 	}
@@ -126,14 +149,24 @@ func newBackend(ctx context.Context, out io.Writer, dir string) (*backend, error
 			}
 		}
 	}
-	pi := os.Getenv("QUICKSHELL_ASSISTANT_PI")
-	if pi == "" {
-		pi = "pi"
+	settingsPath := ""
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		settingsPath = filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
 	}
-	// pi works from the file system root: both agents reach the whole computer
-	// (Qwen still only reads), and absolute paths need no home-relative prefix.
-	return &backend{ctx: ctx, out: out, stateDir: dir, state: state, chatURL: ollamaURL,
-		piCommand: []string{pi}, screenshots: os.Getenv("QUICKSHELL_ASSISTANT_SCREENSHOTS"), workDir: "/", runtimes: map[string]*conversationRuntime{}}, nil
+	b := &backend{
+		ctx:            ctx,
+		out:            out,
+		stateDir:       dir,
+		settingsPath:   settingsPath,
+		state:          state,
+		chatURL:        ollamaURL,
+		acpCommands:    map[string][]string{},
+		streamInterval: 16 * time.Millisecond,
+		runtimes:       map[string]*conversationRuntime{},
+	}
+	// Pasted images that no message kept, e.g. removed before sending.
+	b.pruneAttachmentsLocked()
+	return b, nil
 }
 
 func (b *backend) write(v any) {
@@ -146,8 +179,8 @@ func (b *backend) emit(event string, data any) { b.write(object{"event": event, 
 func (b *backend) serve(in io.Reader) error {
 	var jobs sync.WaitGroup
 	defer jobs.Wait()
-	// Unloading and correction wait on Ollama. Everything else is ordered and
-	// immediate, so a stop or reset is never queued behind a network request.
+	// Correction waits on a model. Everything else is ordered and immediate,
+	// so a stop, permission response or reset is never queued behind it.
 	slots := make(chan struct{}, 4)
 	respond := func(req request, p parameters) {
 		timeout := 90 * time.Second
@@ -178,7 +211,7 @@ func (b *backend) serve(in io.Reader) error {
 				continue
 			}
 		}
-		if req.Method != "unload" && req.Method != "correctText" {
+		if req.Method != "correctText" {
 			respond(req, p)
 			continue
 		}
@@ -199,21 +232,31 @@ func (b *backend) shutdown() {
 	if review != nil {
 		review.cancel()
 	}
-	agents := []*piAgent{}
+	clients := []*acpClient{}
 	for _, r := range b.runtimes {
-		if r.agent != nil {
-			agents = append(agents, r.agent)
-			r.agent = nil
+		if r.run != nil {
+			if r.run.permission != nil {
+				r.run.permission.decide("")
+			}
+			if r.run.cancel != nil {
+				r.run.cancel()
+			}
+		}
+		if r.client != nil {
+			clients = append(clients, r.client)
+			r.client = nil
 		}
 	}
 	b.mu.Unlock()
-	b.correctionJobs.Wait()
+
 	var wait sync.WaitGroup
-	for _, agent := range agents {
+	for _, client := range clients {
 		wait.Add(1)
-		go func() { defer wait.Done(); agent.stop() }()
+		go func(c *acpClient) { defer wait.Done(); c.stop() }(client)
 	}
 	wait.Wait()
+	b.acpJobs.Wait()
+	b.correctionJobs.Wait()
 }
 
 func (b *backend) handle(ctx context.Context, method string, p parameters) (any, error) {
@@ -226,9 +269,6 @@ func (b *backend) handle(ctx context.Context, method string, p parameters) (any,
 	if method == "decideCorrection" {
 		return b.decideCorrection(p)
 	}
-	if method == "unload" {
-		return b.unload(ctx)
-	}
 	key, err := conversationKey(p.Conversation)
 	if err != nil {
 		return nil, err
@@ -237,19 +277,7 @@ func (b *backend) handle(ctx context.Context, method string, p parameters) (any,
 	case "status":
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		snapshot := b.snapshotLocked(key)
-		snapshot["selected"] = b.state.Selected
-		return snapshot, nil
-	case "select":
-		b.mu.Lock()
-		defer b.mu.Unlock()
-		if b.state.Selected != key {
-			b.state.Selected = key
-			if err := b.persistLocked(); err != nil {
-				return nil, fail("storage", "Could not save the selected conversation.")
-			}
-		}
-		return object{"selected": key}, nil
+		return b.snapshotLocked(key), nil
 	case "messages":
 		b.mu.Lock()
 		defer b.mu.Unlock()
@@ -259,7 +287,11 @@ func (b *backend) handle(ctx context.Context, method string, p parameters) (any,
 		defer b.mu.Unlock()
 		return b.searchLocked(key, p.Query), nil
 	case "send":
-		return b.send(key, p.Text)
+		return b.send(key, p.Text, p.Images)
+	case "pasteImage":
+		return b.pasteImage(ctx)
+	case "respondPermission":
+		return b.respondPermission(key, p.RequestID, p.OptionID)
 	case "setThinking":
 		return b.setThinking(key, p.Level)
 	case "cancel":

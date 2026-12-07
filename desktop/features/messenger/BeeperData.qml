@@ -648,6 +648,18 @@ Scope {
     draftText = value.text; draftAttachments = value.attachments; replyToMessageID = value.replyToMessageID;
     restoringDraft = false; draftChanged();
   }
+  // A draft written by the assistant. It opens the chat for review and never
+  // replaces what the user is already writing there.
+  function proposeDraft(chatID, text, replyTo, paths = []) {
+    if (!chatID || (!String(text || "").trim() && !paths.length)) return "invalid";
+    if (hasDraftContent(chatID === currentChatID ? draftSnapshot() : localDrafts[chatID])) return "draft_exists";
+    openRequested(chatID, "");
+    replaceDraft(chatID, {text: text, replyToMessageID: replyTo || ""});
+    if (currentChatID !== chatID) persistChatDraft(chatID);
+    // Copied into the panel's private storage, then appended to this draft.
+    stageAttachments(paths, chatID);
+    return "ok";
+  }
   function saveSendDraft(chatID, draft) {
     const saved = Object.assign({id: Date.now() + "-" + (++sequence)}, draft);
     savedSendDrafts = Object.assign({}, savedSendDrafts, {[chatID]: (savedSendDrafts[chatID] || []).concat([saved])});

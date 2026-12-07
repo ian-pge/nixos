@@ -124,27 +124,13 @@ nix eval --raw '.#nixosConfigurations.nixos.config.home-manager.users.ian.xdg.co
   lua home_manager/hyprland/tests/workspace-navigation_test.lua /dev/stdin
 ```
 
-## Chrome and Surfingkeys
+## Chrome
 
-`system/chrome.nix` installs Google Chrome, Surfingkeys and AdBlock through
+`system/chrome.nix` installs Google Chrome, AdBlock and the Catppuccin theme through
 Chrome's managed policies. These extensions cannot be removed from Chrome's UI
 while declared here; Chrome may display "Managed by your organization".
 Check `chrome://policy` to see the applied `ExtensionInstallForcelist`.
 
-Home Manager installs `home_manager/surfingkeys.js` as `~/.config/surfingkeys.js`.
-After the first rebuild, configure Surfingkeys once per Chrome profile:
-
-1. Open `chrome://extensions/?id=gfbliohnnapiefjpjlpjnehglfpaknnc` and enable
-   **Allow access to file URLs** and **Allow User Scripts**.
-2. Open `chrome-extension://gfbliohnnapiefjpjlpjnehglfpaknnc/pages/options.html`
-   and enable **Advanced mode**. Save any existing custom configuration before
-   replacing it with the repository configuration.
-3. Set **Load settings from** to `file:///home/ian/.config/surfingkeys.js` and save.
-4. Reload a regular web page to check the mappings: `J` selects the next tab,
-   `K` the previous tab. Smooth scrolling is disabled and hints align left.
-   The UI, link hints and visual mode use Catppuccin Macchiato with a Sapphire accent.
-
-Edit the repository's JavaScript file and rebuild for subsequent changes.
-If Chrome keeps using an older configuration, save the settings URL again and
-reload the page. The existing persistence of `.config/google-chrome` retains
-the profile's setup across reboots.
+Avoid extensions that inject an iframe into every page, such as Surfingkeys:
+the Chrome DevTools MCP used by the Gemini chat waits for that frame to load,
+loses track of it, and its `new_page` / `navigate_page` calls time out.

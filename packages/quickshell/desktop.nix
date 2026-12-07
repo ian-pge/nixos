@@ -10,6 +10,7 @@
   sound-theme-freedesktop,
   quickshellSystemStats,
   quickshellWeather,
+  quickshellAgenda,
   quickshellVoiceSpectrum,
   quickshellBeeper,
   quickshellAssistant,
@@ -21,6 +22,11 @@
   antigravity-cli,
   systemd,
 }: let
+  antigravityUsage = writeShellApplication {
+    name = "quickshell-antigravity-usage";
+    runtimeInputs = [systemd antigravity-cli];
+    text = builtins.readFile ../../tools/quickshell/usage/antigravity-usage.sh;
+  };
   attachmentPicker = writeShellApplication {
     name = "quickshell-beeper-pick-file";
     runtimeInputs = [coreutils ghostty yazi jq];
@@ -67,6 +73,8 @@ in
     substituteInPlace "$out/features/storage/StorageController.qml" \
       --replace-fail '["systemctl",' '["${systemd}/bin/systemctl",' \
       --replace-fail '["cat",' '["${coreutils}/bin/cat",'
+    substituteInPlace "$out/features/calendar/AgendaData.qml" \
+      --replace-fail '"quickshell-agenda"' '"${quickshellAgenda}/bin/quickshell-agenda"'
     substituteInPlace "$out/features/calendar/WeatherData.qml" \
       --replace-fail '"quickshell-weather"' '"${quickshellWeather}/bin/quickshell-weather"'
     substituteInPlace "$out/features/messenger/BeeperData.qml" \
@@ -83,7 +91,8 @@ in
       --replace-fail 'claudeCommand: ["node", Qt.resolvedUrl("../../../tools/quickshell/usage/claude-usage.mjs").toString().replace(/^file:\/\//, ""), "claude",' \
         'claudeCommand: ["${nodejs}/bin/node", "${../../tools/quickshell/usage/claude-usage.mjs}", "${claude-code}/bin/claude",' \
       --replace-fail 'codexCommand: ["codex",' 'codexCommand: ["${codex}/bin/codex",' \
-      --replace-fail 'geminiCommand: ["agy",' 'geminiCommand: ["${antigravity-cli}/bin/agy",'
+      --replace-fail 'geminiCommand: ["bash", Qt.resolvedUrl("../../../tools/quickshell/usage/antigravity-usage.sh").toString().replace(/^file:\/\//, "")]' \
+        'geminiCommand: ["${lib.getExe antigravityUsage}"]'
     substituteInPlace "$out/features/audio/AudioAvailability.qml" \
       --replace-fail '"pw-dump"' '"${pipewire}/bin/pw-dump"'
     substituteInPlace "$out/features/notifications/NotificationData.qml" \

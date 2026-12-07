@@ -49,6 +49,14 @@ Scope {
     }
     function toggleBeeper() { root.messenger.toggle(); }
     function toggleAssistant() { root.assistant?.toggle(); }
+    // One JSON argument {chatID, text, replyToMessageID, attachments}: message text is
+    // free-form and must not be parsed as command-line options.
+    function draftBeeperMessage(request: string): string {
+      let draft = null;
+      try { draft = JSON.parse(request); } catch (error) { return "invalid"; }
+      return root.messenger.beeperData.proposeDraft(draft?.chatID || "", draft?.text || "", draft?.replyToMessageID || "",
+        Array.isArray(draft?.attachments) ? draft.attachments : []);
+    }
     function dismissNotification() { root.services.notifications.close(); }
     function toggleDoNotDisturb() { root.services.notifications.toggleDoNotDisturb(); }
     function refreshNix() { root.services.updates.refreshStatus(); }

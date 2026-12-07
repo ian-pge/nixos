@@ -12,11 +12,16 @@ FocusScope {
   readonly property var cells: Calendar.monthCells(controller.year, controller.month)
   readonly property var weeks: Array.from({length: cells.length / 7},
     (_, index) => cells.slice(index * 7, index * 7 + 7))
+  readonly property var agenda: controller.agenda ?? null
+  readonly property var agendaDays: agenda?.days ?? ({})
+  // Agenda dots get their own strip under the weather, only in weeks that have some.
   readonly property var weekHeights: weeks.map(week => week.reduce((height, day) => {
     const forecast = controller.weather.days[day.date];
     return Math.max(height, Calendar.temperatureRange(forecast) !== "" ? 60
       : Calendar.weatherIcon(forecast?.code) !== "" ? 44 : 24);
-  }, 24))
+  }, 24) + (week.some(day => day.day > 0 && (agendaDays[day.date]?.length ?? 0) > 0) ? 9 : 0))
+  readonly property var selectedAgenda: agenda === null ? []
+    : Calendar.agendaItemsFor(agendaDays, agenda.undated, controller.selectedDate, todayKey)
   readonly property string todayKey: Calendar.dateKey(controller.today)
   readonly property string monthTitle: Calendar.monthTitle(controller.year, controller.month)
   readonly property bool detailsOpen: controller.detailsOpen
@@ -219,15 +224,49 @@ FocusScope {
               horizontalAlignment: Text.AlignHCenter
               textFormat: Text.PlainText
             }
+            Row {
+              objectName: "agendaDots"
+              readonly property var colors: cell.modelData.day === 0 ? []
+                : Calendar.agendaDots(root.agendaDays[cell.modelData.date])
+              anchors.horizontalCenter: parent.horizontalCenter
+              y: parent.height - 8
+              spacing: 3
+              visible: colors.length > 0
+              Repeater {
+                model: parent.colors
+                delegate: Rectangle {
+                  required property string modelData
+                  width: 5; height: 5; radius: 2.5
+                  color: cell.filled ? Theme.background : modelData
+                }
+              }
+            }
           }
         }
       }
     }
   }
+  AgendaDayList {
+    id: agendaDay
+    objectName: "agendaDay"
+    x: 16; y: 54; width: parent.width - 32; height: implicitHeight
+    visible: root.detailsOpen && !root.locationSearchOpen && root.agenda !== null
+    items: root.selectedAgenda
+    status: root.agenda?.status ?? ""
+    error: root.agenda?.lastError ?? ""
+    loading: root.agenda?.loading ?? false
+    hasData: root.agenda?.snapshot != null
+  }
+  Rectangle {
+    x: 14; y: agendaDay.y + agendaDay.height + 5; width: parent.width - 28; height: 1
+    visible: agendaDay.visible
+    color: Theme.surfaceRaised
+  }
   WeatherDayDetails {
     id: dayDetails
     objectName: "dayDetails"
-    x: 16; y: 56; width: parent.width - 32; height: implicitHeight
+    x: 16; y: agendaDay.visible ? agendaDay.y + agendaDay.height + 12 : 56
+    width: parent.width - 32; height: implicitHeight
     visible: root.detailsOpen && !root.locationSearchOpen
     forecast: root.controller.weather.days[root.controller.selectedDate] ?? null
     loading: root.controller.weather.loading
@@ -246,6 +285,8 @@ FocusScope {
     width: Math.max(0, updateLabel.x - x - 10)
     height: 16
     text: root.controller.weather.locationText + " · Open-Meteo"
+      + (root.agenda?.status === "auth" ? " · Agenda non connecté"
+        : root.agenda?.status === "error" ? " · Agenda hors ligne" : "")
     textFormat: Text.PlainText
     elide: Text.ElideRight
     color: Theme.secondary

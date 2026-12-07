@@ -95,7 +95,8 @@ ShellRoot {
         compare(dial.width, root.theme.barSize(32)); compare(dial.height, root.theme.barSize(32));
         compare(findChild(dial, "dialLogo").width, dual ? root.theme.barSize(13) : root.theme.barIconSize,
           "The logo shrinks only to clear the inner ring");
-        compare(countdown(name).font.pixelSize, dual ? root.theme.barSize(13) : root.theme.barSize(16));
+        compare(countdown(name).font.pixelSize, root.theme.barSize(13));
+        if (dual) compare(weekly(name).font.pixelSize, countdown(name).font.pixelSize);
         compare(countdown(name).fontSizeMode, Text.FixedSize);
         const position = column.mapToItem(block, 0, 0);
         for (const text of [countdown(name), weekly(name)].filter(item => item.visible))

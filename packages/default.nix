@@ -7,22 +7,22 @@
   quickshellBeeper = pkgs.callPackage ./quickshell/beeper.nix {};
   llmAgents = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system};
   quickshellAssistant = pkgs.callPackage ./quickshell/assistant.nix {
-    inherit (llmAgents) pi;
-    screenshotsDirectory = (import ../home_manager/screenshots.nix).directory;
+    inherit (llmAgents) codex codex-acp antigravity-cli;
   };
   quickshellSpellingExtension = pkgs.callPackage ./quickshell/spelling-extension.nix {inherit quickshellAssistant;};
   quickshellMath = pkgs.callPackage ./quickshell/math.nix {};
   quickshellSystemStats = pkgs.callPackage ./quickshell/system-stats.nix {};
   quickshellWeather = pkgs.callPackage ./quickshell/weather.nix {};
+  quickshellAgenda = pkgs.callPackage ./quickshell/agenda.nix {};
   quickshellVoiceSpectrum = pkgs.callPackage ./quickshell/voice-spectrum.nix {};
   batteryRelayReceiver = pkgs.callPackage ./battery-relay.nix {};
   quickshellDesktop = pkgs.callPackage ./quickshell/desktop.nix {
-    inherit quickshellBeeper quickshellAssistant quickshellMath quickshellSystemStats quickshellWeather quickshellVoiceSpectrum batteryRelayReceiver;
+    inherit quickshellBeeper quickshellAssistant quickshellMath quickshellSystemStats quickshellWeather quickshellAgenda quickshellVoiceSpectrum batteryRelayReceiver;
     inherit (llmAgents) claude-code codex antigravity-cli;
   };
 in
   {
-    inherit liquidGlassClient quickshellRuntime quickshellDesktop quickshellBeeper quickshellAssistant quickshellSpellingExtension quickshellMath quickshellSystemStats quickshellWeather quickshellVoiceSpectrum batteryRelayReceiver;
+    inherit liquidGlassClient quickshellRuntime quickshellDesktop quickshellBeeper quickshellAssistant quickshellSpellingExtension quickshellMath quickshellSystemStats quickshellWeather quickshellAgenda quickshellVoiceSpectrum batteryRelayReceiver;
     liquidGlass = pkgs.callPackage ./quickshell/liquid-glass.nix {};
     hyprlock = pkgs.writeShellApplication {
       name = "hyprlock";
@@ -51,5 +51,6 @@ in
     quickshellNixCleaner = pkgs.callPackage ./quickshell/nix-cleaner.nix {};
     quickshellSpeedtest = pkgs.callPackage ./quickshell/speedtest.nix {};
     quickshellGpuMonitor = pkgs.callPackage ./quickshell/gpu-monitor.nix {};
+    quickshellChromeMcp = pkgs.callPackage ./chrome-devtools-mcp.nix {};
   }
   // import ./quickshell/update.nix {inherit pkgs;}

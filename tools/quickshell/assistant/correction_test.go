@@ -59,7 +59,7 @@ func TestSpellingRejectsRephrasingAndProtectedContent(t *testing.T) {
 }
 func TestSpellingRequestIsIsolatedAndDoesNotFollowRedirects(t *testing.T) {
 	b, _ := testBackend(t)
-	b.state.Conversations["qwen"].Messages = []chatMessage{{Role: "user", Content: "private chat history"}}
+	b.state.Conversations["gemini"].Messages = []chatMessage{{Role: "user", Content: "private chat history"}}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload object
 		json.NewDecoder(r.Body).Decode(&payload)
@@ -75,7 +75,7 @@ func TestSpellingRequestIsIsolatedAndDoesNotFollowRedirects(t *testing.T) {
 	if err != nil || result.(correctionResult).Text != "Les filles" {
 		t.Fatalf("correction failed: %v %v", result, err)
 	}
-	if len(b.state.Conversations["qwen"].Messages) != 1 {
+	if len(b.state.Conversations["gemini"].Messages) != 1 {
 		t.Fatal("correction entered chat history")
 	}
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("followed redirect") }))

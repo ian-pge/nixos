@@ -96,7 +96,7 @@ func streamingCorrection(t *testing.T, b *backend) correctionResult {
 func TestCorrectionStreamsExplanationsAfterInitialRPCEnds(t *testing.T) {
 	b, _ := testBackend(t)
 	gate := filepath.Join(t.TempDir(), "continue")
-	t.Setenv("FAKE_PI_CORRECTION_GATE", gate)
+	t.Setenv("FAKE_ACP_CORRECTION_GATE", gate)
 	r := streamingCorrection(t, b) // its request context is now cancelled
 	if r.Text != "Les filles" || len(r.Edits) != 1 || len(r.Explanations) != 0 {
 		t.Fatalf("bad early proposal: %+v", r)
@@ -119,7 +119,7 @@ func TestEarlyCorrectionDecisionCancelsRemainingExplanations(t *testing.T) {
 	for _, decision := range []string{"accept", "reject"} {
 		t.Run(decision, func(t *testing.T) {
 			b, _ := testBackend(t)
-			t.Setenv("FAKE_PI_CORRECTION_GATE", filepath.Join(t.TempDir(), "never"))
+			t.Setenv("FAKE_ACP_CORRECTION_GATE", filepath.Join(t.TempDir(), "never"))
 			r := streamingCorrection(t, b)
 			b.mu.Lock()
 			review := b.correctionReview
@@ -148,8 +148,8 @@ func TestEarlyCorrectionDecisionCancelsRemainingExplanations(t *testing.T) {
 func TestExplanationFailureKeepsValidatedCorrection(t *testing.T) {
 	b, _ := testBackend(t)
 	gate := filepath.Join(t.TempDir(), "fail")
-	t.Setenv("FAKE_PI_CORRECTION_GATE", gate)
-	t.Setenv("FAKE_PI_CORRECTION_FAIL", "1")
+	t.Setenv("FAKE_ACP_CORRECTION_GATE", gate)
+	t.Setenv("FAKE_ACP_CORRECTION_FAIL", "1")
 	r := streamingCorrection(t, b)
 	os.WriteFile(gate, []byte("go"), 0600)
 	awaitCorrection(t, b, func(s object) bool { return s["explaining"] == false })

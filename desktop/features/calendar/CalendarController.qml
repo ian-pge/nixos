@@ -2,11 +2,12 @@ import Quickshell
 import QtQuick
 import "./Calendar.js" as Calendar
 
-// Calendar selection and weather state; the shell alone decides when/where to show it.
+// Calendar selection, weather and Google agenda state; the shell alone decides when/where to show it.
 Scope {
   id: root
   property bool enabled: true
   property var weather: weatherData
+  property var agenda: agendaData
   property date today: clock.date
   property int year: today.getFullYear()
   property int month: today.getMonth()
@@ -19,6 +20,7 @@ Scope {
 
   SystemClock { id: clock; precision: SystemClock.Minutes }
   WeatherData { id: weatherData; autoRefresh: root.enabled && root.weather === weatherData }
+  AgendaData { id: agendaData; autoRefresh: root.enabled && root.agenda === agendaData }
 
   function goToday() {
     year = today.getFullYear();

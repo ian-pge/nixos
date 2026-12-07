@@ -192,15 +192,18 @@ tokens on demand; the app never saves or logs them, and never sends them over BL
 
 One-time configuration in your own Google Cloud project:
 
-1. Create/select a personal development project and enable **Google Health API**
-   (`health.googleapis.com`). Do not enable billing or unrelated APIs as part
-   of this setup.
-2. Configure Google Auth Platform's consent screen (app name **BLE**).
-   Use External / Testing and add the Google account used in Google Health to
-   the **test users**. Use your own real contact details, not placeholders.
+1. Create a **Personal mode** app from
+   <https://console.cloud.google.com/auth/overview/personal> while signed in with
+   the Google account used in Google Health (current project:
+   `artful-striker-516812-e7`). Personal mode needs no verification, shows no
+   unverified-app screen and has no 7-day token expiry; only the creating
+   account can authorize. External / Testing expires the grant every 7 days.
+2. Enable **Google Health API** (`health.googleapis.com`) in that project.
+   Do not enable billing or unrelated APIs as part of this setup.
 3. Under Data Access, add **only**
    `https://www.googleapis.com/auth/googlehealth.settings.readonly`.
-4. Create an OAuth client of type **Android**, package `dev.ian.ble`.
+4. The OAuth client is of type **Android**, package `dev.ian.ble`. A package and
+   SHA-1 pair can only belong to one project: delete it from an old project first.
    This development APK's public signing SHA-1 is
    `37:6D:9B:67:D2:22:F1:2D:B9:F2:C7:A8:8B:3B:5D:42:EE:80:54:55`.
    The current values can also be copied from **Settings → Accès Google** in

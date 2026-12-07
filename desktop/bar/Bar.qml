@@ -137,6 +137,15 @@ PanelWindow {
     z: 1
   }
 
+  // The messenger's photo viewer, shared with the images of the chat notch.
+  MessengerPhotoWindow {
+    id: assistantPhotoWindow
+    screen: window.screen
+    open: bottomNotch.viewerOpen
+    beeperData: window.messenger.beeperData
+    attachment: bottomNotch.viewerAttachment
+  }
+
   BottomNotch {
     id: bottomNotch
     parent: contentFrame
@@ -145,6 +154,7 @@ PanelWindow {
     anchors.bottom: parent.bottom
     calendar: services.calendar
     assistant: window.assistant
+    photoWindow: assistantPhotoWindow
     panelWindow: window
     monitorName: window.monitorName
     windowFocused: window.contentItem.Window.active

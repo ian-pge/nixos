@@ -10,7 +10,8 @@ assert.match(bar, /CentralCapsule\s*\{/);
 assert.match(bar, /item: messengerSurface\.presented \? messengerSurface\.surfaceItem : null/);
 assert.match(bar, /sourceWidth: presented \? centerMorph\.targetWidth : centerMorph\.width/);
 assert.match(bar, /sourceHeight: presented \? centerMorph\.targetHeight : centerMorph\.height/);
-assert.match(capsule, /targetWidth: Math\.min\(preferredWidth, maximumWidth\)/);
+assert.match(capsule, /targetWidth: Math\.min\(preferredWidth,\s*modeMaximumWidth\(targetMode\)\)/);
+assert.match(capsule, /calendarMaximumWidth: Math\.min\(calendarPanelWidth,/);
 assert.match(capsule, /maximumWidth: Math\.min\(panelWidth,/);
 assert.doesNotMatch(capsule, /maximumWidth: workspaceSwitcher\./,
   "Five workspace slots must not shrink calendar, storage or system panels");

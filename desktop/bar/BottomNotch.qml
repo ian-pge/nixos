@@ -17,6 +17,11 @@ Item {
   required property var calendar
   required property var assistant
   required property var panelWindow
+  // The bar's full-monitor photo window for the chat's images; null in tests,
+  // where a clicked image opens in the default viewer.
+  property var photoWindow: null
+  readonly property bool viewerOpen: active && panel.viewerOpen
+  readonly property var viewerAttachment: panel.viewerAttachment
   required property string monitorName
   property bool windowFocused: false
   property bool calendarOpen: false
@@ -74,7 +79,8 @@ Item {
 
   HyprlandFocusGrab {
     id: focusGrab
-    windows: [root.panelWindow]
+    // One stable whitelist spans the photo handoff, as in MessengerHost.
+    windows: root.photoWindow ? [root.panelWindow, root.photoWindow] : [root.panelWindow]
     // Never bind active to visibility: clicking another app must release it.
   }
   function focusPanel() {
@@ -159,7 +165,24 @@ Item {
       active: root.active
       passive: root.assistant.passive
       windowFocused: root.windowFocused && panel.activeFocus
+      externalViewer: root.photoWindow !== null
       onCloseRequested: root.assistant.hide()
     }
+  }
+  // Keyboard handoff with the photo window, as in MessengerHost.
+  Connections {
+    target: root.photoWindow
+    function onVisibleChanged() {
+      if (root.photoWindow.visible) Qt.callLater(() => {
+        if (root.photoWindow.visible) { focusGrab.active = true; root.photoWindow.viewer?.forceActiveFocus(); }
+      });
+    }
+    function onCloseRequested() {
+      // Retire the old grab before unmapping the exclusive photo surface.
+      focusGrab.active = false;
+      panel.closeViewer();
+      Qt.callLater(() => { if (root.active) { focusGrab.active = true; panel.forceActiveFocus(); } });
+    }
+    function onStepRequested(delta) { panel.stepViewer(delta); }
   }
 }

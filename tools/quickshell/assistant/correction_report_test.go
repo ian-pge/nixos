@@ -27,22 +27,37 @@ func TestCorrectionProvidersReportsAndToolIsolation(t *testing.T) {
 		if !strings.Contains(correctionSnapshot(b)["html"].(string), `color:#ed8796`) {
 			t.Fatal("correction not highlighted")
 		}
+		b.correctionJobs.Wait()
 		b.decideCorrection(parameters{ReportID: r.ReportID, Status: "accept"})
 		b.finishCorrection(parameters{ReportID: r.ReportID, Status: "applied"})
 		if correctionSnapshot(b)["state"] != "applied" {
 			t.Fatal("missing applied status")
 		}
 	}
-	args, _ := piLog(t, log)
-	if len(args) != 1 {
-		t.Fatalf("wrong pi invocation count: %d", len(args))
-	}
-	for _, flag := range []string{"--no-tools", "--no-session", "--no-context-files", "--no-mcp", "--no-extensions"} {
-		if !strings.Contains(strings.Join(args[0], " "), flag) {
-			t.Fatal("missing isolation flag", flag)
+	records := readACPLog(t, log)
+	sawNewWithSystemPrompt, sawReadOnly, sawDelete := false, false, false
+	for _, rec := range records {
+		if rec.Agent != "openai" || rec.Kind != "rpc" {
+			continue
+		}
+		params, _ := rec.Payload["params"].(map[string]any)
+		switch rec.Payload["method"] {
+		case "session/new":
+			if _, ok := params["systemPrompt"]; ok {
+				sawNewWithSystemPrompt = true
+			}
+		case "session/set_config_option":
+			if params["configId"] == "mode" && params["value"] == "read-only" {
+				sawReadOnly = true
+			}
+		case "session/delete":
+			sawDelete = true
 		}
 	}
-	if len(b.state.Conversations["openai"].Messages) != 0 || len(b.state.Conversations["qwen"].Messages) != 0 {
+	if !sawNewWithSystemPrompt || !sawReadOnly || !sawDelete {
+		t.Fatalf("missing correction isolation/cleanup: sp=%v ro=%v del=%v", sawNewWithSystemPrompt, sawReadOnly, sawDelete)
+	}
+	if len(b.state.Conversations["gemini"].Messages) != 0 {
 		t.Fatal("correction polluted chat history")
 	}
 }

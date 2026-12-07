@@ -107,6 +107,37 @@ ShellRoot {
       beeperData.selectChat("lea"); beeperData.draftText = "Nouvelle saisie avant la réponse";
       wait(20); compare(beeperData.draftText, "Nouvelle saisie avant la réponse");
     }
+    function test_assistant_draft_opens_the_chat_and_never_replaces_user_text() {
+      const data = Qt.createQmlObject('import QtQuick; import "file://' + Quickshell.shellDir
+        + '/../features/messenger"; BeeperData { demo: true; property var staged: []; '
+        + 'function stageAttachments(paths, chatID) { if (paths.length) { staged = staged.concat([chatID + ":" + paths.join(",")]); '
+        + 'appendAttachments(chatID, paths.map(path => ({path: path, fileName: path}))); } } }', fixture);
+      try {
+        tryVerify(() => data.demoMessages.studio !== undefined);
+        const opened = [];
+        // MessengerController shows the panel and selects the chat on this signal.
+        data.openRequested.connect((chatID, messageID) => { opened.push(chatID); data.selectChat(chatID, messageID); });
+        compare(data.proposeDraft("studio", "   ", ""), "invalid");
+        compare(data.proposeDraft("lea", "Bonjour Léa", "m1"), "ok");
+        compare(opened, ["lea"]); compare(data.currentChatID, "lea");
+        compare(data.draftText, "Bonjour Léa"); compare(data.replyToMessageID, "m1");
+        wait(20); compare(data.draftText, "Bonjour Léa");
+        compare(data.proposeDraft("lea", "Autre texte", ""), "draft_exists");
+        data.selectChat("studio"); wait(20);
+        compare(data.proposeDraft("lea", "Autre texte", ""), "draft_exists");
+        data.draftText = "Je tape ici";
+        compare(data.proposeDraft("studio", "Autre texte", ""), "draft_exists");
+        compare(data.draftText, "Je tape ici"); compare(opened, ["lea"]);
+        data.selectChat("lea"); wait(20); compare(data.draftText, "Bonjour Léa");
+        compare(data.staged, []);
+        compare(data.proposeDraft("alex", "", "", ["/tmp/a.png", "/tmp/b.pdf"]), "ok");
+        compare(data.staged, ["alex:/tmp/a.png,/tmp/b.pdf"]); compare(data.currentChatID, "alex");
+        compare(data.draftText, ""); compare(data.draftAttachments.length, 2);
+        compare(data.proposeDraft("alex", "Avec texte", "", []), "draft_exists");
+      } finally {
+        data.destroy();
+      }
+    }
     function test_dedup_and_chronology_preserve_equal_timestamp_order() {
       const before = [{id: "a", timestamp: "2026-09-24T10:00:00Z", text: "old"}, {id: "b", timestamp: "2026-09-24T10:00:00Z"}];
       const after = [{id: "a", timestamp: "2026-09-24T10:00:00Z", text: "edited"}, {id: "c", timestamp: "2026-09-24T09:00:00Z"}];

@@ -308,7 +308,7 @@ The picker preserves the original conversation if selection changes while it is
 open. `BEEPER_PREVIEW_MEDIA=1` adds fictional audio to the preview, without a
 real recording or account.
 
-## Qwen and OpenAI in the bottom notch
+## Gemini in the bottom notch
 
 **Cmd+I**, or a right click on the black date/time/weather notch, opens the
 assistant chat; the left click still opens the calendar. The notch grows upward
@@ -320,43 +320,52 @@ like the messenger and dims the background. It replaces the messenger and the to
 bar's keyboard panels; volume, brightness, notifications, media and dictation
 feedback stay available.
 
-Two agents run through [pi](../tools/quickshell/assistant/README.md), each with
-its own conversation, history and draft. **Tab** / **Shift+Tab** (in the history or
-in Vim's normal mode, never while typing) switches between them. There is no
-header: an empty conversation shows the model in the middle (logo, name, access),
-and a click on its logo also switches (the logo changes without animation);
-accent, name and avatar follow the model. The composer caret stays solid while
-you type and blinks again at rest.
+The chat runs **Gemini** (lavender, matching the AI quota dials) through Antigravity's **ACP** server
+(`agy acp`, `auto` mode, [backend README](../tools/quickshell/assistant/README.md))
+from its dedicated session folder under
+`~/.local/state/quickshell-assistant/sessions/gemini/` with instructions for
+Google Workspace MCP servers (configured privately in
+`~/.gemini/config/mcp_config.json`) and the screenshots folder
+(`home_manager/screenshots.nix`, opened only
+when asked). There is no header: an empty conversation shows the Gemini mark,
+name and status in the middle. The composer caret stays solid while you type and
+blinks again at rest.
 
-- **Qwen** (local, flamingo): `huihui_ai/qwen3.5-abliterated:9b` through Ollama,
-  always read-only. It can read, list and search files anywhere you can, but
-  cannot modify anything or run commands. Nothing leaves the computer.
-- **OpenAI** (lavender): `gpt-6.1-sol` through your pi sign-in, with every tool.
-  It can read, edit, write and run shell commands with your permissions, without
-  asking first. The conversation and everything it reads go to OpenAI and count
-  against the Codex quota shown in the bar. It knows where Print saves your
-  screenshots (`home_manager/screenshots.nix`, shared with the binding): say
-  « regarde ma dernière capture » and it opens the newest ones; it never opens
-  them unprompted. Qwen is not told about them.
+When Gemini asks for tool approval (`session/request_permission`), a centered
+card appears over the blurred conversation showing the proposed action; **Enter**
+approves and **Escape** rejects, resuming the same turn.
+Model reasoning (`agent_thought_chunk`) streams in a compact preview while
+thinking and collapses to a clickable toggle once the answer begins.
 
-**Ctrl+Tab** (Shift to go back), or a click on the big dot right of the
-composer, sets how much the current model thinks. Qwen's thinking is off or on;
-OpenAI goes from low through medium and high to extra high (`xhigh`). The dot is
-green at the lowest level and red at the highest, with yellow and peach between.
-Each conversation keeps its level across restarts; Qwen starts off and OpenAI at
-medium. A change applies from the next model request, even during a reply.
+**Ctrl+Tab** (or Shift+Tab), or a click on the big dot right of the composer,
+toggles between two modes: green for fast **Gemini 4 Hydrogen** (`low`, default)
+and red for deep **Gemini 4 Neon** (`xhigh`). The choice persists across restarts
+and updates both `model` and `thought_level` on a running ACP session immediately
+via `session/set_config_option`.
 
-Tool calls appear in the reply as one quoted line each (`▸ bash · …`). While an
-agent thinks (before the first word, and during each tool call) its avatar
-breathes and a playful verb (« Pondering… », « Noodling… », drawn anew at each
-thinking phase) shimmers in its color in the bubble. The send
+Above the reply, each tool call is one short step: a Catppuccin icon by kind
+(green terminal, yellow read, peach edit, sky web search, sapphire web page,
+teal browser (built-in or the user's Chrome), flamingo image generation, lavender plan, rosewater sub-agent,
+red question, maroon mail, blue calendar, mauve tasks, pink Beeper messages,
+grey wrench otherwise),
+the agent's `toolSummary` and a ✓ / ✗ status; a click on a step shows its
+exact command. Comments written before a tool call become italic steps too.
+While the agent works the steps stay open, its avatar breathes, and a pulsing
+last line says what it does now (its latest reasoning headline). Once it
+answers, everything folds into « 2 étapes · 6 s »; opening it also shows the
+full reasoning behind its own fold. Images show in the bubbles: the ones you
+paste with **Ctrl+V** (when the clipboard holds no text) or **Ctrl+Shift+V**
+wait above the composer, with a cross to remove them, and go with the next
+message; the ones Gemini puts in its reply (`![…](path or URL)`) follow its
+text. A click, or `o` on the selected message, opens an image in the messenger's full-monitor photo viewer
+(`MessengerPhotoWindow`, shared by the bar): `h` / `l` step through the
+conversation's images, `d` saves a copy, `o` or `Esc` closes. The send
 button becomes Stop while an agent replies. The reset icon (**Ctrl+S**) stops any
-reply and clears the conversation and its model context, keeping the unsent draft.
-For Qwen only, the power icon with an empty draft (**Ctrl+D**) unloads the model
-from GPU memory; the next message reloads it. History, drafts and the selected
-model survive restarts in `~/.local/state/quickshell-assistant`. The composer has
-Vim editing, Enter / Shift+Enter, **Ctrl+Space** expansion and **Ctrl+Alt+Tab**
-correction (always local). **Ctrl+J/K** (or j/k) select messages, `y` copies the
+reply and clears the conversation and its ACP session, keeping the unsent draft.
+History, drafts and the selected model survive restarts in
+`~/.local/state/quickshell-assistant`. The composer has Vim editing, Enter /
+Shift+Enter, **Ctrl+Space** expansion, **Alt+Tab** GPT correction (ephemeral
+read-only `codex-acp`) and **Ctrl+Alt+Tab** local Qwen correction (Ollama). **Ctrl+J/K** (or j/k) select messages, `y` copies the
 selection or the message's Markdown source, `l` opens its first link, **Ctrl+/**
 searches the current conversation (accent-insensitive, Enter or Ctrl+J/K between
 matches), **Ctrl +/−/0** and Ctrl+wheel zoom, and `?` lists the shortcuts.
@@ -392,7 +401,7 @@ week (Pink, `#f5bde6`); the logo shrinks to 13 units to clear it. Rings show
 remaining allowance; hover for the exact percentages. A single row pairs each
 dial with its automatic reset countdowns on its right, updated every minute:
 rounded days from 24 hours onward, hours and minutes below 24 hours (`4h05`).
-GPT keeps one 20 px line. Dual-ring dials stack two 16 px lines, five hours on
+All countdowns use the same font size (13 units at the bar’s scale). GPT shows one line. Dual-ring dials stack two lines, five hours on
 top in lavender and the week below in Pink, each in its ring's colour (red once
 that window is exhausted), without automatic shrinking.
 Missing or elapsed reset dates leave that countdown blank, and the remaining line stays centred; it appears automatically
@@ -432,9 +441,8 @@ The experimental protocol handling and failure policy are documented under
 ## HHKB shortcut sheet
 
 The held overlay uses Hyprland custom events rather than taking keyboard focus.
-[KeyboardLayout.js](features/keyboard/KeyboardLayout.js) and
-[KeyboardShortcuts.js](features/keyboard/KeyboardShortcuts.js) are the references
-for labels; keep them aligned with
+[KeyboardLayout.js](features/keyboard/KeyboardLayout.js) is the reference
+for labels; keep it aligned with
 [Hyprland bindings](../home_manager/hyprland/bindings.nix) and the configured XKB
 layout. See the [input constraints](docs/DESIGN_GUIDE.md#clavier-et-saisie)
 for release ordering and Lafayette's dead keys.

@@ -1,10 +1,11 @@
 import QtQuick
+import QtQuick.Controls
 import "../../ui"
 import "../../ui/Theme.js" as Theme
 import "./AssistantFormat.js" as Format
 
 // One conversation bubble, in the messenger's visual language. Both roles use
-// the backend's HTML in one selectable rich-text view: Markdown for Qwen,
+// the backend's HTML in one selectable rich-text view: Markdown for replies,
 // escaped literal text for the user's own messages.
 Item {
   id: root
@@ -13,19 +14,28 @@ Item {
   property bool selected: false
   property real textScale: 1
   property real baseSize: 18
-  property color accent: Theme.flamingo
-  property string assistantName: "Qwen"
-  property url logo: Qt.resolvedUrl("assets/qwen/logo.png")
+  property color accent: Theme.usageAccent
+  property string assistantName: "Gemini"
+  property string modelKey: "gemini"
   property string searchQuery: ""
   property bool currentMatch: false
   property real arrivalProgress: 1
   readonly property bool outgoing: !!message.isSender
   readonly property bool streaming: message.state === "generating"
+  readonly property var permission: !outgoing && streaming ? (message.permission || null) : null
+  readonly property var steps: !outgoing ? (message.steps || []) : []
+  readonly property string messageID: message?.id || ""
+  onMessageIDChanged: { stepsBox.manualState = 0; stepsBox.thoughtOpen = false; stepsBox.openStep = -1; }
   // The agent works but no reply text streams yet: before the first word and
-  // during tool calls. The avatar breathes and the label shimmers; no ring.
-  readonly property bool thinking: !outgoing && streaming && message.thinking === true
-  // An empty reply only shows the thinking label, not the "…" placeholder.
-  readonly property bool waitingOnly: thinking && (message.text || "") === "…"
+  // during tool calls. The avatar breathes and the activity line pulses.
+  readonly property bool thinking: !outgoing && streaming && !permission && message.thinking === true
+  readonly property bool hasSteps: stepsBox.hasContent
+  readonly property var images: message.images || []
+  readonly property bool hasImages: images.length > 0
+  // An empty reply only shows its steps or the permission prompt, not "…";
+  // an image sent without text has no text line.
+  readonly property bool hideBody: (thinking || !!permission || hasSteps) && (message.text || "") === "…"
+    || outgoing && hasImages && !(message.text || "").trim()
   property real thinkingTime: 0
   FrameAnimation { running: root.thinking && root.visible; onTriggered: root.thinkingTime += frameTime }
   onThinkingChanged: if (!thinking) thinkingTime = 0
@@ -34,6 +44,7 @@ Item {
   signal selectedRequested()
   signal textSelectionStarted()
   signal openRequested(string url)
+  signal imageRequested(string url)
   function clearTextSelection() { body.clearTextSelection(); }
   function playArrival() { arrival.stop(); arrivalProgress = 0; arrival.start(); }
   implicitHeight: column.implicitHeight + 4
@@ -49,15 +60,15 @@ Item {
     width: Math.round(36 * Math.min(1.2, root.textScale)); height: width; radius: width / 2
     x: 12
     y: column.y + bubble.height - height
-    color: "#ffffff"
+    color: Theme.surface
     antialiasing: true
     scale: root.thinking ? 1 + 0.06 * Math.sin(root.thinkingTime * Math.PI * 1.25) : 1
     Image {
-      anchors { fill: parent; margins: parent.width * 0.14 }
-      source: root.logo
-      sourceSize: Qt.size(parent.width * 2, parent.width * 2)
+      anchors { fill: parent; margins: parent.width * 0.2 }
+      source: Format.modelIcon(root.modelKey, root.accent)
+      sourceSize: Qt.size(Math.ceil(parent.width * Screen.devicePixelRatio), Math.ceil(parent.width * Screen.devicePixelRatio))
       fillMode: Image.PreserveAspectFit
-      asynchronous: true
+      smooth: true
     }
   }
   Column {
@@ -68,9 +79,24 @@ Item {
     Item {
       id: bubble
       objectName: "assistantBubble"
-      width: Math.min(parent.width, Math.max(96, Math.max(root.waitingOnly ? 0 : body.implicitWidth, header.implicitWidth,
-        root.thinking ? thinkingLabel.implicitWidth : 0) + 28))
-      height: header.height + (root.waitingOnly ? 0 : body.height) + (root.thinking ? thinkingLabel.height + 6 : 0) + 18
+      readonly property real stepsTop: header.y + header.height + 6
+      // Your images come before your text; the agent's follow its reply.
+      readonly property real contentTop: header.y + header.height + 6
+      readonly property real bodyTop: root.hasSteps ? stepsTop + stepsBox.height + 8
+        : root.outgoing && root.hasImages ? contentTop + imagesBox.height + 8
+        : header.y + header.height + 2
+      readonly property real imagesTop: root.outgoing ? contentTop
+        : root.hideBody ? bodyTop : bodyTop + body.height + 8
+      width: Math.min(parent.width, Math.max(96, Math.max(
+        root.hideBody ? 0 : body.implicitWidth,
+        header.implicitWidth,
+        root.hasImages ? imagesBox.width : 0,
+        root.hasSteps ? stepsBox.implicitWidth : 0) + 28))
+      height: header.height
+        + (root.hasSteps ? stepsBox.height + 8 : 0)
+        + (root.hasImages ? imagesBox.height + 8 : 0)
+        + (root.hideBody ? 0 : body.height)
+        + 18
       anchors.right: root.outgoing ? parent.right : undefined
       MessageBubbleShape {
         objectName: "assistantBubbleShape"
@@ -98,19 +124,43 @@ Item {
           objectName: "assistantMessageTime"
           anchors.right: parent.right
           anchors.verticalCenter: name.verticalCenter
-          text: root.thinking ? "" : root.streaming ? "Writing…" : Format.time(root.message.timestamp)
+          text: root.permission ? "Permission…" : root.thinking ? "" : root.streaming ? "Writing…" : Format.time(root.message.timestamp)
           textFormat: Text.PlainText
-          color: root.outgoing ? Theme.background : Theme.inactive
+          color: root.outgoing ? Theme.background : root.permission ? root.accent : Theme.inactive
           font { family: "Ubuntu Nerd Font"; pixelSize: root.baseSize * 0.7 * root.textScale }
         }
+      }
+      AssistantSteps {
+        id: stepsBox
+        x: 14; y: bubble.stepsTop
+        width: bubble.width - 28
+        steps: root.steps
+        thoughtHtml: !root.outgoing ? (root.message.thoughtHtml || "") : ""
+        activity: root.message.activity || ""
+        durationMs: root.message.durationMs || 0
+        live: root.thinking || !!root.permission
+        showActivity: root.thinking && !(root.steps.length && root.steps[root.steps.length - 1].status === "running")
+        accent: root.accent
+        textScale: root.textScale
+        baseSize: root.baseSize
+      }
+      AssistantImages {
+        id: imagesBox
+        x: root.outgoing ? bubble.width - 14 - width : 14
+        y: bubble.imagesTop
+        urls: root.images
+        maxWidth: Math.max(0, column.width - 28)
+        accent: root.outgoing ? Theme.background : root.accent
+        onOpenRequested: url => root.imageRequested(url)
       }
       AssistantMarkdown {
         id: body
         objectName: "assistantMessageBody"
-        x: 14; y: header.y + header.height + 2
+        x: 14; y: bubble.bodyTop
         width: bubble.width - 28
+        maxWidth: Math.max(0, column.width - 28)
         height: implicitHeight
-        visible: !root.waitingOnly
+        visible: !root.hideBody
         html: root.message.html || ""
         mathRenderer: root.outgoing ? null : root.mathRenderer
         searchQuery: root.searchQuery
@@ -122,14 +172,6 @@ Item {
         onSelectedRequested: root.selectedRequested()
         onTextSelectionStarted: root.textSelectionStarted()
         onOpenRequested: url => root.openRequested(url)
-      }
-      AssistantThinking {
-        id: thinkingLabel
-        x: 14
-        y: header.y + header.height + (root.waitingOnly ? 4 : body.height + 8)
-        visible: root.thinking
-        accent: root.accent
-        pixelSize: root.baseSize * 0.9 * root.textScale
       }
       Rectangle {
         objectName: "assistantMessageSelection"

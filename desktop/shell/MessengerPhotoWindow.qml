@@ -9,7 +9,8 @@ import "../ui/Theme.js" as Theme
 PanelWindow {
   id: root
   objectName: "messengerPhotoWindow"
-  required property var beeperData
+  // Null outside the messenger: the viewer then has no "save a copy".
+  property var beeperData: null
   property bool open: false
   property var attachment: null
   property Item previewOrigin: null

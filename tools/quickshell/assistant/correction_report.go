@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,9 +8,9 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -107,11 +106,21 @@ func correctionHTML(source string, result correctionResult) string {
 	out.WriteString("</p>")
 	return strings.ReplaceAll(out.String(), "\n", "<br/>")
 }
+func correctionProvider(key string) (string, error) {
+	if key == "" || key == "qwen" {
+		return "qwen", nil
+	}
+	if key == "openai" {
+		return "openai", nil
+	}
+	return "", fail("invalid_params", "Unknown spelling correction provider.")
+}
+
 func (b *backend) runCorrection(parent context.Context, p parameters) (correctionResult, error) {
 	if !p.Review {
 		return correctionResult{}, fail("upgrade", "Recharge l’extension de correction dans Chrome, puis recharge cette page.")
 	}
-	key, err := conversationKey(p.Conversation)
+	key, err := correctionProvider(p.Conversation)
 	if err != nil {
 		return correctionResult{}, err
 	}
@@ -224,7 +233,10 @@ func (b *backend) finishCorrection(p parameters) (any, error) {
 	}
 	b.mu.Lock()
 	if p.ReportID == "" && p.Status == "error" {
-		key, _ := conversationKey(p.Conversation)
+		key, err := correctionProvider(p.Conversation)
+		if err != nil {
+			key = "qwen"
+		}
 		report := object{"id": fmt.Sprintf("correction-%d", time.Now().UnixNano()), "provider": key, "state": "error", "message": p.Text, "html": "", "explanations": []correctionExplanation{}}
 		b.correction = report
 		b.mu.Unlock()
@@ -249,38 +261,29 @@ func (b *backend) finishCorrection(p parameters) (any, error) {
 	return object{}, nil
 }
 func (b *backend) correctWithGPT(ctx context.Context, source string, progress func(correctionResult)) (correctionResult, error) {
-	args := append(append([]string{}, b.piCommand[1:]...), "--mode", "rpc", "--model", specs["openai"].Model, "--thinking", "low", "--no-tools", "--no-session", "--system-prompt", correctionPrompt, "--no-extensions", "--no-skills", "--no-mcp", "--no-context-files", "--no-prompt-templates", "--no-themes")
-	cmd := exec.CommandContext(ctx, b.piCommand[0], args...)
-	cmd.Dir = b.workDir
-	cmd.Env = append(os.Environ(), "PI_SKIP_VERSION_CHECK=1", "PI_TELEMETRY=0")
-	cmd.Stderr = io.Discard
-	input, err := cmd.StdinPipe()
+	dir, err := os.MkdirTemp("", "quickshell-correction-*")
 	if err != nil {
-		return correctionResult{}, err
+		return correctionResult{}, fail("correction", "Impossible de préparer la correction GPT.")
 	}
-	output, err := cmd.StdoutPipe()
-	if err != nil {
-		return correctionResult{}, err
-	}
-	if err = cmd.Start(); err != nil {
-		return correctionResult{}, fail("correction", "Impossible de démarrer GPT via pi.")
-	}
-	defer func() { input.Close(); cmd.Process.Kill(); cmd.Wait() }()
-	json.NewEncoder(input).Encode(object{"type": "prompt", "message": source})
-	reader := bufio.NewScanner(io.LimitReader(output, 2*1024*1024))
-	reader.Buffer(make([]byte, 4096), 1024*1024)
+	defer os.RemoveAll(dir)
+
+	var mu sync.Mutex
 	answer, frozenText, lastProgress := "", "", ""
 	published := false
-	update := func() error {
+	var streamErr error
+
+	update := func() {
 		partial, ready, err := partialCorrection(source, answer)
 		if err != nil {
-			return fail("correction", "La réponse n’a pas pu être vérifiée. Le texte reste intact.")
+			streamErr = fail("correction", "La réponse n’a pas pu être vérifiée. Le texte reste intact.")
+			return
 		}
 		if !ready {
-			return nil
+			return
 		}
 		if published && partial.Text != frozenText {
-			return fail("correction", "La proposition a changé pendant la réponse.")
+			streamErr = fail("correction", "La proposition a changé pendant la réponse.")
+			return
 		}
 		published, frozenText = true, partial.Text
 		encoded, _ := json.Marshal(partial)
@@ -288,44 +291,108 @@ func (b *backend) correctWithGPT(ctx context.Context, source string, progress fu
 			lastProgress = string(encoded)
 			progress(partial)
 		}
-		return nil
 	}
-	for reader.Scan() {
-		var record piRecord
-		if json.Unmarshal(reader.Bytes(), &record) != nil {
-			continue
-		}
-		if record.Type == "response" && record.Success != nil && !*record.Success {
-			return correctionResult{}, fail("correction", record.Error)
-		}
-		if record.Type == "message_start" && record.Message.Role == "assistant" {
-			answer = messageText(record.Message.Content)
-			if err := update(); err != nil {
-				return correctionResult{}, err
+
+	cmdArgs, extraEnv := b.acpCommandSpec("openai", "low")
+	client, err := startACPProcess(
+		cmdArgs,
+		dir,
+		extraEnv,
+		func(_ *acpClient, _ string, raw json.RawMessage) {
+			var header struct {
+				SessionUpdate string          `json:"sessionUpdate"`
+				Content       json.RawMessage `json:"content"`
 			}
-		}
-		if record.Type == "message_update" && record.Event.Type == "text_delta" {
-			answer += record.Event.Delta
-			if err := update(); err != nil {
-				return correctionResult{}, err
+			if json.Unmarshal(raw, &header) != nil || header.SessionUpdate != "agent_message_chunk" {
+				return
 			}
-		}
-		if record.Type == "message_end" && record.Message.Role == "assistant" {
-			if record.Message.StopReason == "error" {
-				return correctionResult{}, fail("correction", record.Message.ErrorMessage)
+			chunk := extractChunkText(header.Content)
+			if chunk == "" {
+				return
 			}
-			answer = messageText(record.Message.Content)
-			if err := update(); err != nil {
-				return correctionResult{}, err
+			mu.Lock()
+			defer mu.Unlock()
+			if streamErr != nil {
+				return
 			}
-		}
-		if record.Type == "agent_settled" {
-			result, err := parseCorrection(source, answer)
-			if err == nil && published && result.Text != frozenText {
-				return correctionResult{}, fail("correction", "La proposition a changé pendant la réponse.")
-			}
-			return result, err
-		}
+			answer += chunk
+			update()
+		},
+		// Spelling correction must never run any tool.
+		func(c *acpClient, req acpPermissionRequest) {
+			_ = c.respond(req.RPCID, object{"outcome": object{"outcome": "cancelled"}})
+		},
+		nil,
+	)
+	if err != nil {
+		return correctionResult{}, fail("correction", "Impossible de démarrer GPT via Codex.")
 	}
-	return correctionResult{}, fail("correction", "GPT n’a pas terminé la correction. Le texte reste intact.")
+	defer func() {
+		if ctx.Err() != nil {
+			client.kill()
+			return
+		}
+		client.stop()
+	}()
+
+	if _, err := client.call(ctx, "initialize", object{
+		"protocolVersion":    1,
+		"clientCapabilities": object{},
+		"clientInfo":         object{"name": "quickshell-correction", "version": "0.2.0"},
+	}); err != nil {
+		return correctionResult{}, fail("correction", "Impossible d’initialiser GPT via Codex.")
+	}
+	newRaw, err := client.call(ctx, "session/new", object{
+		"cwd":        dir,
+		"mcpServers": []any{},
+		"systemPrompt": object{
+			"mode":    "append",
+			"content": []object{{"type": "text", "text": correctionPrompt}},
+		},
+	})
+	if err != nil {
+		return correctionResult{}, fail("correction", "Impossible d’ouvrir la session de correction GPT.")
+	}
+	var meta acpSessionMeta
+	if json.Unmarshal(newRaw, &meta) != nil || meta.SessionID == "" {
+		return correctionResult{}, fail("correction", "Impossible d’ouvrir la session de correction GPT.")
+	}
+	client.sessionID = meta.SessionID
+	defer func() {
+		if ctx.Err() != nil {
+			return
+		}
+		delCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_, _ = client.call(delCtx, "session/delete", object{"sessionId": client.sessionID})
+	}()
+
+	if ok, same := hasConfigOption(meta.ConfigOptions, "mode", "read-only"); ok && !same {
+		_, _ = client.call(ctx, "session/set_config_option", object{
+			"sessionId": client.sessionID, "configId": "mode", "value": "read-only",
+		})
+	}
+
+	stopCancel := context.AfterFunc(ctx, func() {
+		_ = client.notify("session/cancel", object{"sessionId": client.sessionID})
+	})
+	defer stopCancel()
+
+	if _, err := client.call(ctx, "session/prompt", object{
+		"sessionId": client.sessionID,
+		"prompt":    []object{{"type": "text", "text": source}},
+	}); err != nil {
+		return correctionResult{}, fail("correction", "GPT n’a pas terminé la correction. Le texte reste intact.")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if streamErr != nil {
+		return correctionResult{}, streamErr
+	}
+	result, err := parseCorrection(source, answer)
+	if err == nil && published && result.Text != frozenText {
+		return correctionResult{}, fail("correction", "La proposition a changé pendant la réponse.")
+	}
+	return result, err
 }

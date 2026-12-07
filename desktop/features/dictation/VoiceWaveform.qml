@@ -46,7 +46,6 @@ Item {
         height: targetHeight
         radius: width / 2
         color: root.accent
-        opacity: 0.65 + 0.35 * root.level(index)
 
         // Qt interpolates at the display's refresh rate. No scrolling or
         // autonomous oscillation; silence settles into a stationary dot row.
@@ -58,7 +57,6 @@ Item {
             easing.type: Easing.OutCubic
           }
         }
-        Behavior on opacity { NumberAnimation { duration: 150 } }
       }
     }
   }

@@ -11,11 +11,6 @@ Item {
     name: "KeyboardSheet"
     when: windowShown
 
-    function init() {
-      sheet.pageIndex = 0;
-      wait(0);
-    }
-
     function keycap(item, label) {
       if (item.modelData && item.modelData.label === label && item.radius === 10)
         return item;
@@ -48,41 +43,7 @@ Item {
       verify(!sheet.activeFocus);
     }
 
-    function test_cycle_wraps_both_directions() {
-      compare(sheet.page.name, "Clavier");
-      sheet.cyclePage(1);
-      compare(sheet.page.name, "Navigateur");
-      sheet.cyclePage(1);
-      compare(sheet.page.name, "Vim");
-      sheet.cyclePage(1);
-      compare(sheet.page.name, "Clavier");
-      sheet.cyclePage(-1);
-      compare(sheet.page.name, "Vim");
-      verify(!sheet.activeFocus);
-    }
-
-    function test_browser_custom_bindings_and_vim_are_distinct() {
-      sheet.pageIndex = 1;
-      wait(0);
-      compare(keycap(sheet, "J").shortcut.shifted, "Onglet →");
-      compare(keycap(sheet, "K").shortcut.shifted, "Onglet ←");
-      compare(keycap(sheet, "X").shortcut.plain, "Fermer");
-      compare(keycap(sheet, "X").shortcut.shifted, "Rouvrir");
-      compare(sheet.page.cards.length, 3);
-      sheet.pageIndex = 2;
-      wait(0);
-      compare(keycap(sheet, "J").shortcut.plain, "Curseur ↓");
-      compare(keycap(sheet, "J").shortcut.shifted, "Joindre");
-      compare(keycap(sheet, "X").shortcut.plain, "Effacer car.");
-      compare(sheet.page.cards[0].entries[2][0], ":wq → Entrée");
-    }
-
-    function test_pages_fit_panel_data() {
-      return [{ tag: "layout", page: 0 }, { tag: "browser", page: 1 }, { tag: "vim", page: 2 }];
-    }
-
-    function test_pages_fit_panel(data) {
-      sheet.pageIndex = data.page;
+    function test_sheet_fits_panel() {
       wait(30);
       verify(sheet.implicitHeight > 500 && sheet.implicitHeight < 950);
       verify(!sheet.activeFocus);

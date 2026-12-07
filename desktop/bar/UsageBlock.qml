@@ -70,14 +70,13 @@ BarBlock {
     id: countdown
     required property var row
     required property color ink
-    property int size: Theme.barSize(16)
     // Column skips hidden countdowns; they reserve no width either.
     text: Limits.quotaResetText(row, root.controller.now)
     visible: text !== ""
     width: visible ? Math.ceil(metrics.advanceWidth) : 0
     color: ink
     font.family: "Ubuntu"
-    font.pixelSize: size
+    font.pixelSize: Theme.barSize(13)
     horizontalAlignment: Text.AlignLeft
     elide: Text.ElideRight
     textFormat: Text.PlainText
@@ -106,7 +105,7 @@ BarBlock {
       anchors.verticalCenter: parent.verticalCenter
     }
     // Five hours on top in the outer ring's colour, the week below in the
-    // inner ring's colour; a single-window dial keeps one full-size line.
+    // inner ring's colour.
     Column {
       id: countdowns
       objectName: dial.objectName + "Countdowns"
@@ -118,7 +117,6 @@ BarBlock {
         objectName: dial.objectName + "Countdown"
         row: dial.quota
         ink: dial.dualRing ? dial.accent : Theme.foreground
-        size: dial.dualRing ? Theme.barSize(13) : Theme.barSize(16)
         font.weight: dial.dualRing ? Font.Medium : Font.Normal
         Accessible.name: dial.label + (dial.dualRing ? " · 5 h" : "") + " · Reset automatique : " + text
       }
@@ -127,7 +125,6 @@ BarBlock {
         objectName: dial.objectName + "WeeklyCountdown"
         row: dial.innerQuota
         ink: dial.innerAccent
-        size: Theme.barSize(13)
         font.weight: Font.Medium
         Accessible.name: dial.label + " · Semaine · Reset automatique : " + text
       }
