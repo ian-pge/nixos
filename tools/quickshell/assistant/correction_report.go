@@ -110,8 +110,8 @@ func correctionProvider(key string) (string, error) {
 	if key == "" || key == "qwen" {
 		return "qwen", nil
 	}
-	if key == "openai" {
-		return "openai", nil
+	if key == "gemini" {
+		return "gemini", nil
 	}
 	return "", fail("invalid_params", "Unknown spelling correction provider.")
 }
@@ -183,7 +183,7 @@ func (b *backend) runCorrection(parent context.Context, p parameters) (correctio
 		if key == "qwen" {
 			result, err = correctSpelling(ctx, b.chatURL, p.Text)
 		} else {
-			result, err = b.correctWithGPT(ctx, p.Text, func(partial correctionResult) { publish(partial, true) })
+			result, err = b.correctWithGemini(ctx, p.Text, func(partial correctionResult) { publish(partial, true) })
 		}
 		b.mu.Lock()
 		defer b.mu.Unlock()
@@ -260,10 +260,14 @@ func (b *backend) finishCorrection(p parameters) (any, error) {
 	b.emit("correctionChanged", report)
 	return object{}, nil
 }
-func (b *backend) correctWithGPT(ctx context.Context, source string, progress func(correctionResult)) (correctionResult, error) {
+
+// Gemini Hydrogen through a private, ephemeral Antigravity ACP server in an
+// empty directory. Every tool request is refused: correction only reads the
+// text it is given, and the chat session is never touched.
+func (b *backend) correctWithGemini(ctx context.Context, source string, progress func(correctionResult)) (correctionResult, error) {
 	dir, err := os.MkdirTemp("", "quickshell-correction-*")
 	if err != nil {
-		return correctionResult{}, fail("correction", "Impossible de préparer la correction GPT.")
+		return correctionResult{}, fail("correction", "Impossible de préparer la correction Gemini.")
 	}
 	defer os.RemoveAll(dir)
 
@@ -293,11 +297,9 @@ func (b *backend) correctWithGPT(ctx context.Context, source string, progress fu
 		}
 	}
 
-	cmdArgs, extraEnv := b.acpCommandSpec("openai", "low")
 	client, err := startACPProcess(
-		cmdArgs,
+		b.acpCommand("gemini"),
 		dir,
-		extraEnv,
 		func(_ *acpClient, _ string, raw json.RawMessage) {
 			var header struct {
 				SessionUpdate string          `json:"sessionUpdate"`
@@ -318,14 +320,13 @@ func (b *backend) correctWithGPT(ctx context.Context, source string, progress fu
 			answer += chunk
 			update()
 		},
-		// Spelling correction must never run any tool.
 		func(c *acpClient, req acpPermissionRequest) {
 			_ = c.respond(req.RPCID, object{"outcome": object{"outcome": "cancelled"}})
 		},
 		nil,
 	)
 	if err != nil {
-		return correctionResult{}, fail("correction", "Impossible de démarrer GPT via Codex.")
+		return correctionResult{}, fail("correction", "Impossible de démarrer Gemini.")
 	}
 	defer func() {
 		if ctx.Err() != nil {
@@ -338,40 +339,29 @@ func (b *backend) correctWithGPT(ctx context.Context, source string, progress fu
 	if _, err := client.call(ctx, "initialize", object{
 		"protocolVersion":    1,
 		"clientCapabilities": object{},
-		"clientInfo":         object{"name": "quickshell-correction", "version": "0.2.0"},
+		"clientInfo":         object{"name": "quickshell-correction", "version": "0.3.0"},
 	}); err != nil {
-		return correctionResult{}, fail("correction", "Impossible d’initialiser GPT via Codex.")
+		return correctionResult{}, fail("correction", "Impossible d’initialiser Gemini.")
 	}
-	newRaw, err := client.call(ctx, "session/new", object{
-		"cwd":        dir,
-		"mcpServers": []any{},
-		"systemPrompt": object{
-			"mode":    "append",
-			"content": []object{{"type": "text", "text": correctionPrompt}},
-		},
-	})
+	newRaw, err := client.call(ctx, "session/new", object{"cwd": dir, "mcpServers": []any{}})
 	if err != nil {
-		return correctionResult{}, fail("correction", "Impossible d’ouvrir la session de correction GPT.")
+		return correctionResult{}, fail("correction", "Impossible d’ouvrir la session de correction Gemini.")
 	}
 	var meta acpSessionMeta
 	if json.Unmarshal(newRaw, &meta) != nil || meta.SessionID == "" {
-		return correctionResult{}, fail("correction", "Impossible d’ouvrir la session de correction GPT.")
+		return correctionResult{}, fail("correction", "Impossible d’ouvrir la session de correction Gemini.")
 	}
 	client.sessionID = meta.SessionID
 	defer func() {
 		if ctx.Err() != nil {
 			return
 		}
-		delCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		_, _ = client.call(delCtx, "session/delete", object{"sessionId": client.sessionID})
+		_, _ = client.call(closeCtx, "session/close", object{"sessionId": client.sessionID})
 	}()
-
-	if ok, same := hasConfigOption(meta.ConfigOptions, "mode", "read-only"); ok && !same {
-		_, _ = client.call(ctx, "session/set_config_option", object{
-			"sessionId": client.sessionID, "configId": "mode", "value": "read-only",
-		})
-	}
+	// The fast model with little thinking: about five seconds for a message.
+	client.syncConfig(ctx, correctionModel, "thought_level", "low")
 
 	stopCancel := context.AfterFunc(ctx, func() {
 		_ = client.notify("session/cancel", object{"sessionId": client.sessionID})
@@ -380,9 +370,9 @@ func (b *backend) correctWithGPT(ctx context.Context, source string, progress fu
 
 	if _, err := client.call(ctx, "session/prompt", object{
 		"sessionId": client.sessionID,
-		"prompt":    []object{{"type": "text", "text": source}},
+		"prompt":    []object{{"type": "text", "text": correctionMessage(source)}},
 	}); err != nil {
-		return correctionResult{}, fail("correction", "GPT n’a pas terminé la correction. Le texte reste intact.")
+		return correctionResult{}, fail("correction", "Gemini n’a pas terminé la correction. Le texte reste intact.")
 	}
 
 	mu.Lock()

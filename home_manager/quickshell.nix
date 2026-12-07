@@ -35,9 +35,7 @@
       spellingDir=${lib.escapeShellArg "${config.xdg.dataHome}/quickshell-spelling-extension"}
       if [ -L "$spellingDir" ]; then run ${pkgs.coreutils}/bin/rm "$spellingDir"; fi
       run ${pkgs.coreutils}/bin/mkdir -p "$spellingDir"
-      for spellingFile in manifest.json background.js editor.js content.js popup.html; do
-        run ${pkgs.coreutils}/bin/install -m 644 "${localPackages.quickshellSpellingExtension}/extension/$spellingFile" "$spellingDir/$spellingFile"
-      done
+      run ${pkgs.coreutils}/bin/install -m 644 -t "$spellingDir" ${localPackages.quickshellSpellingExtension}/extension/*
     '';
     xdg.configFile."google-chrome/NativeMessagingHosts/com.quickshell.spelling.json" = {
       source = "${localPackages.quickshellSpellingExtension}/native-messaging/com.quickshell.spelling.json";

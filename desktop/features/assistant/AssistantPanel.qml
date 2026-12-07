@@ -389,7 +389,7 @@ FocusScope {
   Shortcut {
     sequence: "Alt+Tab"; context: Qt.ApplicationShortcut; autoRepeat: false
     enabled: root.canUseComposerShortcuts
-    onActivated: root.correctSpelling(false, "openai")
+    onActivated: root.correctSpelling(false, "gemini")
   }
   Shortcut {
     sequence: "Ctrl+Alt+Tab"; context: Qt.ApplicationShortcut; autoRepeat: false
@@ -711,7 +711,7 @@ FocusScope {
           "Enter during a reply     Queue the message · again, empty     Stop and send it",
           "Send button during a reply, empty composer     Stop the reply",
           "Ctrl + Space     Expand / restore the writing area",
-          "Alt + Tab     Correct with GPT · Ctrl + Alt + Tab     Qwen · + Shift: undo",
+          "Alt + Tab     Correct with Gemini · Ctrl + Alt + Tab     Qwen · + Shift: undo",
           "Ctrl + h / Ctrl + l     Messages / composer",
           "MESSAGES",
           "Ctrl + j / k  or  j / k     Select the next / previous message",

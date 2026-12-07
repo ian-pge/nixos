@@ -16,7 +16,7 @@ func TestCorrectionProvidersReportsAndToolIsolation(t *testing.T) {
 	}))
 	defer server.Close()
 	b.chatURL = server.URL
-	for _, provider := range []string{"qwen", "openai"} {
+	for _, provider := range []string{"qwen", "gemini"} {
 		r, err := b.runCorrection(context.Background(), parameters{Conversation: provider, Text: "Les fille", Review: true})
 		if err != nil {
 			t.Fatal(err)
@@ -34,28 +34,26 @@ func TestCorrectionProvidersReportsAndToolIsolation(t *testing.T) {
 			t.Fatal("missing applied status")
 		}
 	}
-	records := readACPLog(t, log)
-	sawNewWithSystemPrompt, sawReadOnly, sawDelete := false, false, false
-	for _, rec := range records {
-		if rec.Agent != "openai" || rec.Kind != "rpc" {
-			continue
-		}
+	var model, thought, prompt, closed, refused bool
+	for _, rec := range readACPLog(t, log) {
 		params, _ := rec.Payload["params"].(map[string]any)
-		switch rec.Payload["method"] {
-		case "session/new":
-			if _, ok := params["systemPrompt"]; ok {
-				sawNewWithSystemPrompt = true
-			}
-		case "session/set_config_option":
-			if params["configId"] == "mode" && params["value"] == "read-only" {
-				sawReadOnly = true
-			}
-		case "session/delete":
-			sawDelete = true
+		switch {
+		case rec.Kind == "permission":
+			outcome, _ := rec.Payload["outcome"].(map[string]any)
+			refused = outcome["outcome"] == "cancelled"
+		case rec.Payload["method"] == "session/set_config_option":
+			model = model || params["configId"] == "model" && params["value"] == correctionModel
+			thought = thought || params["configId"] == "thought_level" && params["value"] == "low"
+		case rec.Payload["method"] == "session/prompt":
+			blocks, _ := params["prompt"].([]any)
+			first, _ := blocks[0].(map[string]any)
+			prompt = first["text"] == correctionMessage("Les fille")
+		case rec.Payload["method"] == "session/close":
+			closed = true
 		}
 	}
-	if !sawNewWithSystemPrompt || !sawReadOnly || !sawDelete {
-		t.Fatalf("missing correction isolation/cleanup: sp=%v ro=%v del=%v", sawNewWithSystemPrompt, sawReadOnly, sawDelete)
+	if !model || !thought || !prompt || !closed || !refused {
+		t.Fatalf("Gemini correction setup: model=%v thought=%v prompt=%v close=%v refused=%v", model, thought, prompt, closed, refused)
 	}
 	if len(b.state.Conversations["gemini"].Messages) != 0 {
 		t.Fatal("correction polluted chat history")

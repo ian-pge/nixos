@@ -16,6 +16,7 @@ Google Health with explicit OAuth consent; the phone itself stays local.
 | --- | --- | --- |
 | `battery-relay/receiver/` | `battery-relay.nix` | Unpaired BLE phone/Fitbit battery receiver |
 | `hyprlock-age/` | `hyprlock-age.nix` | Fractional age for Hyprlock |
+| `vim-navigation/` | `vim-navigation.nix` | Chrome extension: Vim-style keyboard navigation (hints, scrolling, history, URL) |
 | `quickshell/update/` | `quickshell/update.nix` | Update checker, installer, closure diff and privileged activator |
 | `quickshell/brightness/` | `quickshell/brightness.nix` | Internal backlight and external DDC/CI brightness |
 | `quickshell/nix-cleaner/` | `quickshell/nix-cleaner.nix` | Native `nh clean all` integration |
@@ -26,7 +27,7 @@ Google Health with explicit OAuth consent; the phone itself stays local.
 | `quickshell/agenda/` | `quickshell/agenda.nix` | Read-only Go Google Calendar and Google Tasks feed for the calendar panel (own OAuth client, keyring) |
 | `quickshell/voice-spectrum/` | `quickshell/voice-spectrum.nix` | Recording-only PipeWire frequency bands for the dictation indicator |
 | `quickshell/beeper/` | `quickshell/beeper.nix` | Persistent Go Beeper API client, drafts, media and local notifications |
-| `quickshell/assistant/` | `quickshell/assistant.nix` | Go bridge to pi for the Qwen (read-only) and OpenAI conversations, Markdown rendering and local spelling correction (Quickshell and Chrome host) |
+| `quickshell/assistant/` | `quickshell/assistant.nix` | Go bridge to Antigravity ACP for the Gemini chat, Markdown rendering and spelling correction (Gemini or local Qwen; Quickshell and Chrome host) |
 | `../desktop/features/messenger/` | `quickshell/beeper-preview.nix` | Standalone messenger design preview with fictional conversations |
 
 The QML application lives in [`../desktop/`](../desktop/README.md); backend

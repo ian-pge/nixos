@@ -141,5 +141,5 @@
     if (current.text !== after) throw Error('Cet éditeur a modifié le résultat. Vérifie le texte affiché.');
     return {snapshot: current, inverse, selection: [snapshot.caretStart, snapshot.caretEnd]};
   }
-  globalThis.QwenEditor = Object.freeze({active, field, capture, unchanged, plan, apply});
+  globalThis.SpellingEditor = Object.freeze({active, field, capture, unchanged, plan, apply});
 })();

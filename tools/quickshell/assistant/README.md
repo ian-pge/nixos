@@ -40,7 +40,7 @@ Lorsqu'Antigravity envoie une requête ACP `session/request_permission` pendant 
 ### Correction orthographique (partagée avec Beeper et Chrome)
 
 La correction locale Qwen (`Ctrl+Alt+Tab`) appelle directement Ollama (`huihui_ai/qwen3.5-abliterated:9b`, `think: false`, 4 096 tokens max, délai 75 s).
-La correction GPT (`Alt+Tab`) lance un processus `codex-acp` éphémère en mode `read-only` dans un répertoire temporaire vide, avec `systemPrompt`, en refusant tout outil et en supprimant la session (`session/delete`) à la fin.
+La correction Gemini (`Alt+Tab`) lance un `agy acp` éphémère dans un répertoire temporaire vide, distinct du chat : modèle `gemini-4-hydrogen`, `thought_level` `low` (environ cinq secondes), toute demande d’outil refusée, session fermée (`session/close`) à la fin. Antigravity garde son propre prompt système, où un `systemPrompt` ajouté pèse peu : les consignes partent donc dans le message, avec le texte délimité par `<texte>…</texte>`.
 
 ## Développement
 
@@ -73,7 +73,7 @@ Réponse : `{"id":1,"result":…}` ou `{"id":1,"error":{"code":"…","message":"
 | `setThinking` | `{conversation, level}` (`low` = Hydrogen rapide, `xhigh` = Neon réflexion poussée) → métadonnées, met à jour `model` et `thought_level` immédiatement via `session/set_config_option` sur une session active |
 | `search` | `{conversation, query}` → `{ids}` ; chaque mot, sans casse ni accents |
 | `getDraft`, `saveDraft` | `{conversation}` / `{conversation, text}` → `{text}` |
-| `correctText` | `{text, conversation: qwen ou openai, reportId, review: true}` → proposition `{text, edits, skipped, explanations, reportId}` |
+| `correctText` | `{text, conversation: qwen ou gemini, reportId, review: true}` → proposition `{text, edits, skipped, explanations, reportId}` |
 | `decideCorrection` | `{reportId, status: accept ou reject}` valide une proposition prête ou annule le calcul ; événement `accepted` ou `dismissed` |
 | `finishCorrection` | `{reportId, status, text?}` confirme l'application, l'annulation ou l'absence de correction |
 

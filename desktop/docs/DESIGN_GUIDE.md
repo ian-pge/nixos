@@ -308,7 +308,7 @@ l'ancre, et une page plus ancienne conserve la position de lecture.
 
 Les corrections orthographiques de la messagerie et de l'extension Chrome passent
 aussi par `quickshell-assistant` : `Ctrl+Alt+Tab` vers Qwen local (Ollama) et
-`Alt+Tab` vers GPT via un `codex-acp` éphémère en lecture seule. Le texte part
+`Alt+Tab` vers Gemini via un `agy acp` éphémère qui refuse tout outil. Le texte part
 seul, sans historique, et n'est appliqué qu'au brouillon, curseur et focus
 inchangés.
 

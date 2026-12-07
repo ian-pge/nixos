@@ -239,7 +239,7 @@ See the [storage constraints](docs/DESIGN_GUIDE.md#stockage) and
 
 ## Messages
 
-**Alt+Tab** uses GPT; **Ctrl+Alt+Tab** uses local Qwen to correct spelling/grammar in the selected text, or the whole
+**Alt+Tab** uses Gemini; **Ctrl+Alt+Tab** uses local Qwen to correct spelling/grammar in the selected text, or the whole
 draft when nothing is selected. **Ctrl+Alt+Shift+Tab** restores the last correction
 while its text is unchanged. The field stays untouched during preview: **Enter**
 applies the ready proposal and closes it; **Escape** closes it without applying,
@@ -364,8 +364,8 @@ button becomes Stop while an agent replies. The reset icon (**Ctrl+S**) stops an
 reply and clears the conversation and its ACP session, keeping the unsent draft.
 History, drafts and the selected model survive restarts in
 `~/.local/state/quickshell-assistant`. The composer has Vim editing, Enter /
-Shift+Enter, **Ctrl+Space** expansion, **Alt+Tab** GPT correction (ephemeral
-read-only `codex-acp`) and **Ctrl+Alt+Tab** local Qwen correction (Ollama). **Ctrl+J/K** (or j/k) select messages, `y` copies the
+Shift+Enter, **Ctrl+Space** expansion, **Alt+Tab** Gemini correction (ephemeral
+`agy acp` that refuses every tool) and **Ctrl+Alt+Tab** local Qwen correction (Ollama). **Ctrl+J/K** (or j/k) select messages, `y` copies the
 selection or the message's Markdown source, `l` opens its first link, **Ctrl+/**
 searches the current conversation (accent-insensitive, Enter or Ctrl+J/K between
 matches), **Ctrl +/−/0** and Ctrl+wheel zoom, and `?` lists the shortcuts.

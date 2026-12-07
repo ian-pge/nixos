@@ -2,8 +2,6 @@
   lib,
   buildGoModule,
   makeWrapper,
-  codex,
-  codex-acp,
   antigravity-cli,
   libsecret,
 }:
@@ -29,9 +27,7 @@ buildGoModule {
       --prefix PATH : ${lib.makeBinPath [libsecret]}
     wrapProgram "$out/bin/quickshell-assistant" \
       --set QUICKSHELL_ASSISTANT_AGY ${lib.getExe antigravity-cli} \
-      --set QUICKSHELL_ASSISTANT_CODEX_ACP ${lib.getExe codex-acp} \
-      --set CODEX_PATH ${lib.getExe codex} \
-      --prefix PATH : "$out/bin:${lib.makeBinPath [codex antigravity-cli]}"
+      --prefix PATH : "$out/bin:${lib.makeBinPath [antigravity-cli]}"
   '';
   meta = {
     description = "Quickshell Gemini ACP chat and spelling correction";

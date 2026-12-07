@@ -79,7 +79,7 @@ func streamingCorrection(t *testing.T, b *backend) correctionResult {
 	}
 	done := make(chan reply, 1)
 	go func() {
-		r, err := b.runCorrection(ctx, parameters{Conversation: "openai", Text: "Les fille", Review: true})
+		r, err := b.runCorrection(ctx, parameters{Conversation: "gemini", Text: "Les fille", Review: true})
 		done <- reply{r, err}
 	}()
 	select {

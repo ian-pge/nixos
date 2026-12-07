@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- A hint label, as drawn on pages: yellow tag with the letter F. -->
+  <rect width="128" height="128" rx="28" fill="#24273a"/>
+  <rect x="18" y="26" width="92" height="76" rx="16" fill="#eed49f"/>
+  <path d="M48 42h36v13H62v9h18v12H62v20H48z" fill="#24273a"/>
+</svg>

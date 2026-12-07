@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- A letter with a check mark: the text, corrected. -->
+  <rect width="128" height="128" rx="28" fill="#24273a"/>
+  <path d="M16 96 39 30h10l23 66M26 74h36" fill="none" stroke="#cad3f5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M78 86l12 12 22-27" fill="none" stroke="#a6da95" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

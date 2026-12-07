@@ -27,7 +27,7 @@ Rectangle {
       Layout.alignment: Qt.AlignLeft
       radius: width / 2; color: "#ffffff"; antialiasing: true
       Accessible.role: Accessible.Graphic
-      Accessible.name: (root.report?.provider === "openai" ? "GPT" : "Qwen") + (root.pending ? " · Correction en cours" : root.explaining ? " · Explications en cours" : "")
+      Accessible.name: (root.report?.provider === "gemini" ? "Gemini" : "Qwen") + (root.pending ? " · Correction en cours" : root.explaining ? " · Explications en cours" : "")
       property real pulseTime: 0
       scale: root.pending || root.explaining ? 1 + 0.06 * Math.sin(pulseTime * Math.PI * 1.25) : 1
       FrameAnimation {
@@ -38,7 +38,7 @@ Rectangle {
       Image {
         objectName: "assistantCorrectionLogo"
         anchors { fill: parent; margins: parent.width * 0.14 }
-        source: root.report?.provider === "openai" ? "assets/openai/logo.svg" : "assets/qwen/logo.png"
+        source: root.report?.provider === "gemini" ? "../usage/icons/gemini.svg" : "assets/qwen/logo.png"
         sourceSize: Qt.size(parent.width * 2, parent.width * 2)
         fillMode: Image.PreserveAspectFit
       }

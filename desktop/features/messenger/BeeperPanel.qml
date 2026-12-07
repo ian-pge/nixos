@@ -1039,7 +1039,7 @@ FocusScope {
   Shortcut {
     sequence: "Alt+Tab"; context: Qt.ApplicationShortcut; autoRepeat: false
     enabled: root.canUseComposerShortcuts && composer.activeFocus
-    onActivated: root.correctComposerSpelling(false, "openai")
+    onActivated: root.correctComposerSpelling(false, "gemini")
   }
   Shortcut {
     sequence: "Ctrl+Alt+Tab"; context: Qt.ApplicationShortcut; autoRepeat: false

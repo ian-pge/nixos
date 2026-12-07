@@ -7,7 +7,7 @@
   quickshellBeeper = pkgs.callPackage ./quickshell/beeper.nix {};
   llmAgents = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system};
   quickshellAssistant = pkgs.callPackage ./quickshell/assistant.nix {
-    inherit (llmAgents) codex codex-acp antigravity-cli;
+    inherit (llmAgents) antigravity-cli;
   };
   quickshellSpellingExtension = pkgs.callPackage ./quickshell/spelling-extension.nix {inherit quickshellAssistant;};
   quickshellMath = pkgs.callPackage ./quickshell/math.nix {};
@@ -52,5 +52,6 @@ in
     quickshellSpeedtest = pkgs.callPackage ./quickshell/speedtest.nix {};
     quickshellGpuMonitor = pkgs.callPackage ./quickshell/gpu-monitor.nix {};
     quickshellChromeMcp = pkgs.callPackage ./chrome-devtools-mcp.nix {};
+    vimNavigationExtension = pkgs.callPackage ./vim-navigation.nix {};
   }
   // import ./quickshell/update.nix {inherit pkgs;}

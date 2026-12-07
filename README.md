@@ -103,9 +103,9 @@ ollama run huihui_ai/qwen3.5-abliterated:9b
 
 `ollama ps` shows whether a loaded model uses
 the GPU; `ollama stop huihui_ai/qwen3.5-abliterated:9b` unloads it from memory.
-In the desktop, Cmd+I opens the Qwen/OpenAI chat in the bottom notch, which uses
-this model through pi with a 32k context; see
-[the desktop README](desktop/README.md#qwen-and-openai-in-the-bottom-notch).
+In the desktop, this model corrects spelling locally with Ctrl+Alt+Tab (32k
+context); Alt+Tab uses Gemini, and Cmd+I opens the Gemini chat in the bottom
+notch (see [the desktop README](desktop/README.md)).
 
 ## Workspace navigation
 
@@ -131,6 +131,7 @@ Chrome's managed policies. These extensions cannot be removed from Chrome's UI
 while declared here; Chrome may display "Managed by your organization".
 Check `chrome://policy` to see the applied `ExtensionInstallForcelist`.
 
-Avoid extensions that inject an iframe into every page, such as Surfingkeys:
+Avoid extensions that inject an iframe into every page, such as Surfingkeys (blocked
+by policy; keyboard navigation comes from `tools/vim-navigation`):
 the Chrome DevTools MCP used by the Gemini chat waits for that frame to load,
 loses track of it, and its `new_page` / `navigate_page` calls time out.

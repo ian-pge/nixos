@@ -1,8 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "Correction GPT et Qwen",
-  "version": "0.3.0",
-  "description": "Alt+Tab : GPT. Ctrl+Alt+Tab : Qwen local. Corrections expliquées dans le panneau IA Quickshell.",
+  "name": "Correction Gemini et Qwen",
+  "version": "0.4.0",
+  "description": "Alt+Tab : Gemini. Ctrl+Alt+Tab : Qwen local. Corrections expliquées dans le panneau IA Quickshell.",
+  "icons": {
+    "16": "icon-16.png",
+    "32": "icon-32.png",
+    "48": "icon-48.png",
+    "128": "icon-128.png"
+  },
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApUcVyqzyQeZyJBw1+EBfnNFPI2m1LaLUvcnes8Y4FqGndRWVaxdT5Vqqi/K4Q0+6qnRqRThKdOpKafwJngYEWJqQRmH0o/hFuXpGkbF66MSGGPEDjuIWuQVc2bjxa9u4ud7P6RvDhytyDVP/9MgVrDVIp5uOF1GtooIEawfUxKoKqlwppFau3peooGXYRMLEx9woNwUXz0rU/tDUUVhCdFdLkX5ncY523mmjQFTPyNYuPKDVqrE6AHsO5B1PVc55SOQEyuNbOQouTT6lLGNj01UOuTlfzUEuCEAaneUszuD2hR50AQDHjrlsOJLi0J18jkqFk+FvTNd97ZJdBuxKsQIDAQAB",
   "permissions": [
     "nativeMessaging"
@@ -26,6 +32,12 @@
     }
   ],
   "action": {
-    "default_popup": "popup.html"
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icon-16.png",
+      "32": "icon-32.png",
+      "48": "icon-48.png",
+      "128": "icon-128.png"
+    }
   }
 }

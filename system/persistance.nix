@@ -4,6 +4,7 @@
   # is mounted, including when this mount first appears during a switch.
   systemd.services.home-manager-ian.unitConfig.RequiresMountsFor = [
     "/home/ian/.local/share/quickshell-spelling-extension"
+    "/home/ian/.local/share/vim-navigation-extension"
   ];
   environment.persistence."/persist/system" = {
     hideMounts = true;
@@ -65,6 +66,7 @@
         ".runpod"
         ".config/google-chrome"
         ".local/share/quickshell-spelling-extension"
+        ".local/share/vim-navigation-extension"
         ".local/share/applications"
         ".local/share/icons"
         ".config/BambuStudio"

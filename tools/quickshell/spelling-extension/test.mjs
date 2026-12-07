@@ -8,7 +8,7 @@ import path from 'node:path';
 const extension = process.env.SPELLING_EXTENSION;
 assert.ok(extension, 'Set SPELLING_EXTENSION to the packaged extension directory');
 const expectedID = 'lkehjbmnpkpjchfanhgipcgokeknepkn';
-const directory = await mkdtemp('/tmp/qwen-extension-test-');
+const directory = await mkdtemp('/tmp/spelling-extension-test-');
 const profile = path.join(directory, 'profile');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 let browser, assistant, reports = [], stderr = '', socket, realHost = false, expectedCorrections = 0;
@@ -90,7 +90,7 @@ try {
   await until(()=>evaluate('!!document.querySelector("#field")'),'page');await delay(300);
   async function shortcut(undo=false, provider='qwen') {
     if(!undo)++expectedCorrections;
-    const params={key:'Tab',code:'Tab',windowsVirtualKeyCode:9,modifiers:(undo?8:0)+(provider==='openai'?1:3)};
+    const params={key:'Tab',code:'Tab',windowsVirtualKeyCode:9,modifiers:(undo?8:0)+(provider==='gemini'?1:3)};
     await call('Input.dispatchKeyEvent',{...params,type:'keyDown'},sessionId);
     await call('Input.dispatchKeyEvent',{...params,type:'keyUp'},sessionId);
   }
@@ -124,9 +124,9 @@ try {
   await shortcut(true);assert.equal(await text(),'Début : les fille\nfin 🙂');
 
   await evaluate("{const field=document.querySelector('#field');field.value='Les fille';field.focus()}");
-  await shortcut(false,'openai');await accept();await until(async()=>await text()==='Les filles','GPT shortcut');
+  await shortcut(false,'gemini');await accept();await until(async()=>await text()==='Les filles','Gemini shortcut');
   const routed=(await readFile(path.join(directory,'requests.log'),'utf8')).trim().split('\n').map(line=>JSON.parse(line));
-  assert.ok(routed.some(r=>r.action==='correct'&&r.provider==='openai'));assert.ok(routed.some(r=>r.action==='correct'&&r.provider==='qwen'));
+  assert.ok(routed.some(r=>r.action==='correct'&&r.provider==='gemini'));assert.ok(routed.some(r=>r.action==='correct'&&r.provider==='qwen'));
   assert.equal(await evaluate('!!document.querySelector("[role=status]")'),false);
   await evaluate('document.querySelector("#rich").focus()');
   await shortcut();await accept();
@@ -173,10 +173,10 @@ try {
     await shortcut(true);assert.equal(await text(),'Les fille sont aller au cinema 😂');
     await until(()=>reports.some(r=>r.state==='undone'),'panel report');
     assert.ok(reports.some(r=>r.provider==='qwen'&&r.html?.includes('color:#ed8796')));
-    if(process.env.SPELLING_TEST_GPT==='1'){
+    if(process.env.SPELLING_TEST_GEMINI==='1'){
       await evaluate("{const field=document.querySelector('#field');field.value='Les fille';field.focus()}");
-      await shortcut(false,'openai');await accept();await until(async()=>await text()==='Les filles','real GPT correction',75000);
-      await until(()=>reports.some(r=>r.provider==='openai'&&r.state==='applied'),'GPT panel report');
+      await shortcut(false,'gemini');await accept();await until(async()=>await text()==='Les filles','real Gemini correction',75000);
+      await until(()=>reports.some(r=>r.provider==='gemini'&&r.state==='applied'),'Gemini panel report');
     }
     console.log('PASS: real native bridge, provider correction and panel report, followed by exact undo.');
   }

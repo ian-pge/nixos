@@ -1,19 +1,27 @@
 {
   runCommand,
+  librsvg,
   quickshellAssistant,
 }: let
-  extensionId = builtins.replaceStrings ["\n"] [""] (builtins.readFile ../../tools/quickshell/spelling-extension/extension-id);
+  source = ../../tools/quickshell/spelling-extension;
+  extensionId = builtins.replaceStrings ["\n"] [""] (builtins.readFile (source + "/extension-id"));
   host = builtins.toJSON {
     name = "com.quickshell.spelling";
-    description = "Qwen local spelling correction";
+    description = "Gemini and local Qwen spelling correction";
     path = "${quickshellAssistant}/bin/quickshell-spelling-native";
     type = "stdio";
     allowed_origins = ["chrome-extension://${extensionId}/"];
   };
 in
-  runCommand "quickshell-spelling-extension" {passthru = {inherit extensionId;};} ''
+  runCommand "quickshell-spelling-extension" {
+    nativeBuildInputs = [librsvg];
+    passthru = {inherit extensionId;};
+  } ''
     mkdir -p $out/extension $out/native-messaging
-    cp ${../../tools/quickshell/spelling-extension}/{manifest.json,background.js,editor.js,content.js,popup.html} $out/extension/
+    cp ${source}/{manifest.json,background.js,editor.js,content.js,popup.html} $out/extension/
+    for size in 16 32 48 128; do
+      rsvg-convert -w $size -h $size ${source}/icon.svg -o $out/extension/icon-$size.png
+    done
     cat > $out/native-messaging/com.quickshell.spelling.json <<'JSON'
     ${host}
     JSON

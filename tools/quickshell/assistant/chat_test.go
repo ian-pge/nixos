@@ -43,7 +43,7 @@ func fakeACP(agent string) {
 		fmt.Fprintf(f, "%s %s %s\n", agent, kind, data)
 	}
 	cwd, _ := os.Getwd()
-	logEntry("start", object{"args": os.Args[1:], "cwd": cwd, "codexConfig": os.Getenv("CODEX_CONFIG")})
+	logEntry("start", object{"args": os.Args[1:], "cwd": cwd})
 
 	var writeMu sync.Mutex
 	out := json.NewEncoder(os.Stdout)
@@ -54,20 +54,12 @@ func fakeACP(agent string) {
 	}
 
 	var sessionID string
-	var hasSystemPrompt bool
 	var cancelMu sync.Mutex
 	var cancelCh chan struct{}
 	permResponses := map[string]chan object{}
 	var permMu sync.Mutex
 
 	configOptionsFor := func() []object {
-		if agent == "openai" {
-			return []object{
-				{"id": "model", "currentValue": "gpt-6.2-sol", "options": []object{{"value": "gpt-6.2-sol"}}},
-				{"id": "reasoning_effort", "currentValue": "low", "options": []object{{"value": "low"}, {"value": "medium"}, {"value": "high"}, {"value": "xhigh"}}},
-				{"id": "mode", "currentValue": "agent", "options": []object{{"value": "read-only"}, {"value": "agent"}}},
-			}
-		}
 		return []object{
 			{"id": "model", "currentValue": "gemini-4-neon", "options": []object{{"value": "gemini-4-neon"}, {"value": "gemini-4-hydrogen"}}},
 			{"id": "thought_level", "currentValue": "high", "options": []object{{"value": "low"}, {"value": "medium"}, {"value": "high"}, {"value": "xhigh"}}},
@@ -126,7 +118,6 @@ func fakeACP(agent string) {
 					}})
 				case "session/new":
 					sessionID = fmt.Sprintf("%s-sess-%d", agent, time.Now().UnixNano())
-					_, hasSystemPrompt = params["systemPrompt"]
 					emit(object{"jsonrpc": "2.0", "id": msg.ID, "result": object{
 						"sessionId":     sessionID,
 						"configOptions": configOptionsFor(),
@@ -144,7 +135,7 @@ func fakeACP(agent string) {
 						"sessionId":     sessionID,
 						"configOptions": configOptionsFor(),
 					}})
-				case "session/set_config_option", "session/set_mode", "session/delete":
+				case "session/set_config_option", "session/set_mode", "session/close":
 					emit(object{"jsonrpc": "2.0", "id": msg.ID, "result": object{
 						"configOptions": configOptionsFor(),
 					}})
@@ -176,9 +167,28 @@ func fakeACP(agent string) {
 							}
 							cancelMu.Unlock()
 						}()
-						if hasSystemPrompt {
+						// A correction: the rules, then the text between <texte> tags.
+						if start := strings.Index(text, "<texte>\n"); start >= 0 && strings.HasSuffix(text, "\n</texte>") {
+							source := strings.TrimSuffix(text[start+len("<texte>\n"):], "\n</texte>")
+							// It must refuse every tool request.
+							respCh := make(chan object, 1)
+							permMu.Lock()
+							permResponses["perm-correction"] = respCh
+							permMu.Unlock()
+							emit(object{"jsonrpc": "2.0", "id": "perm-correction", "method": "session/request_permission", "params": object{
+								"sessionId": sessionID,
+								"toolCall":  object{"toolCallId": "call-correction", "name": "read_file", "kind": "read", "title": "Read file"},
+								"options":   []object{{"optionId": "allow", "name": "Allow", "kind": "allow_once"}},
+							}})
+							select {
+							case permResp := <-respCh:
+								logEntry("permission", permResp)
+							case <-cancelled:
+								emit(object{"jsonrpc": "2.0", "id": reqID, "result": object{"stopReason": "cancelled"}})
+								return
+							}
 							if gate := os.Getenv("FAKE_ACP_CORRECTION_GATE"); gate != "" {
-								fixed := strings.ReplaceAll(text, "fille", "filles")
+								fixed := strings.ReplaceAll(source, "fille", "filles")
 								encoded, _ := json.Marshal(fixed)
 								prefix := `{"text":` + string(encoded) + `,"explanations":[`
 								sendText("c1", prefix)
@@ -374,7 +384,6 @@ func testBackend(t *testing.T) (*backend, string) {
 	exe, _ := os.Executable()
 	b.acpCommands = map[string][]string{
 		"gemini": {exe, "--fake-acp", "gemini"},
-		"openai": {exe, "--fake-acp", "openai"},
 	}
 	b.settingsPath = filepath.Join(t.TempDir(), "settings.json")
 	b.streamInterval = 0

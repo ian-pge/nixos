@@ -46,8 +46,8 @@ le résumé de reconnexion, sans conversation, n’en porte pas.
 
 ## Protocole QML
 
-La conversation locale avec Qwen et la correction orthographique (Ctrl+Alt+Tab,
-extension Chrome) vivent dans `quickshell-assistant`
+La conversation Gemini et la correction orthographique (Alt+Tab Gemini,
+Ctrl+Alt+Tab Qwen local, extension Chrome) vivent dans `quickshell-assistant`
 ([README](../assistant/README.md)) : ce backend ne contacte jamais Ollama.
 
 Une ligne JSON par requête : `{"id":1,"method":"chats","params":{}}`.

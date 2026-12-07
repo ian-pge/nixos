@@ -595,7 +595,7 @@ func humanToolName(name, server, action string) string {
 	return strings.ToUpper(label[:1]) + label[1:]
 }
 
-func startACPProcess(command []string, dir string, extraEnv []string, onUpdate func(*acpClient, string, json.RawMessage), onPermission func(*acpClient, acpPermissionRequest), onExit func(*acpClient, error)) (*acpClient, error) {
+func startACPProcess(command []string, dir string, onUpdate func(*acpClient, string, json.RawMessage), onPermission func(*acpClient, acpPermissionRequest), onExit func(*acpClient, error)) (*acpClient, error) {
 	if len(command) == 0 || command[0] == "" {
 		return nil, errors.New("missing ACP server command")
 	}
@@ -604,7 +604,6 @@ func startACPProcess(command []string, dir string, extraEnv []string, onUpdate f
 	}
 	cmd := exec.Command(command[0], command[1:]...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), extraEnv...)
 	cmd.Stderr = io.Discard
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdin, err := cmd.StdinPipe()
@@ -881,40 +880,19 @@ func hasConfigOption(options []acpConfigOption, id, value string) (present bool,
 	return false, false
 }
 
-const gptCorrectionModel = "gpt-6.2-sol"
-
-func (b *backend) acpCommandSpec(key, thinking string) (cmd []string, env []string) {
+// The Antigravity ACP server, shared by the chat and Alt+Tab correction.
+func (b *backend) acpCommand(key string) []string {
 	if override, ok := b.acpCommands[key]; ok && len(override) > 0 {
-		return append([]string{}, override...), b.acpExtraEnv(key, thinking)
+		return append([]string{}, override...)
 	}
-	switch key {
-	case "gemini":
-		bin := os.Getenv("QUICKSHELL_ASSISTANT_AGY")
-		if bin == "" {
-			bin = "agy"
-		}
-		return []string{bin, "acp", "--include-default-customizations=false"}, nil
-	case "openai":
-		// Ephemeral Codex ACP server used only by Alt+Tab GPT spelling correction.
-		bin := os.Getenv("QUICKSHELL_ASSISTANT_CODEX_ACP")
-		if bin == "" {
-			bin = "codex-acp"
-		}
-		return []string{bin}, b.acpExtraEnv(key, thinking)
-	default:
-		return nil, nil
+	if key != "gemini" {
+		return nil
 	}
-}
-
-func (b *backend) acpExtraEnv(key, thinking string) []string {
-	if key == "openai" {
-		cfg, _ := json.Marshal(object{
-			"model":                  gptCorrectionModel,
-			"model_reasoning_effort": thinking,
-		})
-		return []string{"CODEX_CONFIG=" + string(cfg)}
+	bin := os.Getenv("QUICKSHELL_ASSISTANT_AGY")
+	if bin == "" {
+		bin = "agy"
 	}
-	return nil
+	return []string{bin, "acp", "--include-default-customizations=false"}
 }
 
 func (b *backend) sessionDir(key string) string {
@@ -934,13 +912,11 @@ func (b *backend) ensureACPClient(ctx context.Context, key string) (*acpClient, 
 	b.mu.Unlock()
 
 	spec := specs[key]
-	cmdArgs, extraEnv := b.acpCommandSpec(key, thinking)
 	dir := b.sessionDir(key)
 
 	client, err := startACPProcess(
-		cmdArgs,
+		b.acpCommand(key),
 		dir,
-		extraEnv,
 		func(c *acpClient, sessionID string, update json.RawMessage) {
 			b.handleACPUpdate(key, c, update)
 		},
@@ -1008,7 +984,7 @@ func (b *backend) ensureACPClient(ctx context.Context, key string) (*acpClient, 
 	}
 	client.sessionID = meta.SessionID
 
-	// Apply model first (Codex exposes reasoning_effort once a 6.x model is active).
+	// Apply the model first: its thought levels depend on it.
 	configOpts := meta.ConfigOptions
 	targetModel := spec.modelForThinking(thinking)
 	if targetModel != "" {

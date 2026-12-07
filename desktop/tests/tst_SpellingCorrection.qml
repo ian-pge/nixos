@@ -91,10 +91,10 @@ ShellRoot {
       compare(panel.notice, "");
       compare(beeperData.draftText, "Les fille"); verify(!panel.correctingSpelling); compare(pending("send").length, 0);
     }
-    function test_alt_tab_uses_gpt_and_emits_no_notice() {
+    function test_alt_tab_uses_gemini_and_emits_no_notice() {
       beeperData.draftText = "Les fille";
       keyClick(Qt.Key_Tab, Qt.AltModifier);
-      compare(corrector.calls.length, 1); compare(corrector.calls[0].provider, "openai");
+      compare(corrector.calls.length, 1); compare(corrector.calls[0].provider, "gemini");
       corrector.respond({text:"Les filles",edits:[{start:4,end:9,replacement:"filles"}]});keyClick(Qt.Key_Return);
       compare(beeperData.draftText,"Les filles");compare(panel.notice,"");compare(corrector.completedStates,["applied"]);
     }

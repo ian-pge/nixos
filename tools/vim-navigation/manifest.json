@@ -1,0 +1,52 @@
+{
+  "manifest_version": 3,
+  "name": "Navigation Vim",
+  "version": "0.1.0",
+  "description": "Navigation au clavier façon Vim : hints, défilement, historique, champs, URL.",
+  "icons": {
+    "16": "icon-16.png",
+    "32": "icon-32.png",
+    "48": "icon-48.png",
+    "128": "icon-128.png"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxB5DGrsqZmd2FdL6XTJ71G0qXQQotvfDzazQgqvkQcFyKpfz+WMtjloGifNlZj6/keXYinzFpMQgyc1CQt49Z4XHBguiySdWqKGAI2r3ceTOto6/hLoYb/wU4ymQchRA75XGGPTEwU5iBMxiW7UL1xMWn9kKKtJuNBLBIfuYMdZA4Uv/lTUE6fipc7PRrvniw5pTRpqj203w/EpZVMsYZ/mFs4z08qVHH9OmQEdUU0WvugNVtNS8gNxy2zY8Fb59tITMpAmMkmoLytPNcOjwG4BjHnpN5yQ1AAIJB9AtrcR5hP++Mu7iACtqJ5jl4N/G2dU6pNabrmrNmf0ic4rciQIDAQAB",
+  "permissions": [
+    "clipboardWrite",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*",
+        "file:///*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icon-16.png",
+      "32": "icon-32.png",
+      "48": "icon-48.png",
+      "128": "icon-128.png"
+    }
+  },
+  "commands": {
+    "toggle-site": {
+      "suggested_key": {
+        "default": "Alt+V"
+      },
+      "description": "Activer ou désactiver sur ce site"
+    }
+  }
+}

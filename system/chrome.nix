@@ -8,5 +8,10 @@
       # whose module only targets Chromium, Brave, and Vivaldi).
       "cmpdlhmnmjhihmcfnigoememnffkimlk" # Catppuccin Macchiato
     ];
+    # Surfingkeys injects an iframe into every page, which breaks the Chrome
+    # DevTools MCP of the Gemini chat. Navigation Vim replaces it.
+    policies.ExtensionInstallBlocklist = [
+      "gfbliohnnapiefjpjlpjnehglfpaknnc" # Surfingkeys
+    ];
   };
 }

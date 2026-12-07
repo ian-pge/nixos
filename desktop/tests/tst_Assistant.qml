@@ -370,11 +370,11 @@ ShellRoot {
       compare(store.draftText, "Les fille");
     }
     function test_correction_report_highlights_and_explains_without_notice() {
-      store.acceptLine(JSON.stringify({event:"correctionChanged",data:{id:"c1",provider:"openai",state:"applied",
+      store.acceptLine(JSON.stringify({event:"correctionChanged",data:{id:"c1",provider:"gemini",state:"applied",
         html:'<p>Les <span style="color:#ed8796;font-weight:600">filles</span> sont <span style="color:#ed8796;font-weight:600">allées</span> au cinéma.</p>',
         explanations:[{from:"fille",to:"filles",reason:"Avec « les », le nom est au pluriel."},{from:"aller",to:"allées",reason:"Avec être, le participe passé s’accorde avec le sujet féminin pluriel."}]}}));
       verify(panel.showingCorrection);compare(panel.notice,"");
-      verify(find("assistantCorrectionLogo").source.toString().endsWith("assets/openai/logo.svg"));
+      verify(find("assistantCorrectionLogo").source.toString().endsWith("usage/icons/gemini.svg"));
       verify(!find("assistantCorrectionStatus").visible);
       const text=findChild(panel,"assistantCorrectedText");verify(text.visible);verify(text.text.includes("#ed8796"));
       wait(100);const screenshot=Quickshell.env("QS_CORRECTION_SCREENSHOT");if(screenshot)grabImage(panel).save(screenshot);
