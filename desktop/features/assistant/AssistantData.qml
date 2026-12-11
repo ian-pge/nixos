@@ -1,23 +1,23 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import "../../ui/Theme.js" as Theme
 import "./AssistantFormat.js" as Format
 
-// One instance serves every monitor for the Gemini ACP conversation in the
-// bottom notch, and shares the spelling correction bridge with Beeper/Chrome.
+// One instance serves every monitor for the bottom notch's conversations
+// (Gemini, Qwen 4; Ctrl+Tab switches, the backend remembers which), and shares
+// the spelling correction bridge with Beeper/Chrome.
 Scope {
   id: root
   property list<string> command: ["quickshell-assistant"]
   property bool enabled: true
-  readonly property string conversation: "gemini"
-  readonly property string title: "Gemini"
-  readonly property string modelLabel: thinkingLevel === "xhigh"
-    ? "Gemini 4 Neon · Deep"
-    : "Gemini 4 Hydrogen · Fast"
-  readonly property color accent: Theme.usageAccent
-  readonly property var thinkingLevels: ["low", "xhigh"]
-  readonly property string defaultThinking: "low"
+  // The shown conversation; the backend's selection replaces it at start.
+  property string conversation: Format.conversations[0]
+  readonly property var info: Format.conversationInfo[conversation] || Format.conversationInfo.gemini
+  readonly property string title: info.title
+  readonly property string modelLabel: info.modes[thinkingLevel]?.label || title
+  readonly property color accent: info.accent
+  readonly property var thinkingLevels: info.thinkingLevels
+  readonly property string defaultThinking: info.defaultThinking
   readonly property bool available: backend.running
   // Saved by the backend; the default shows until it answers.
   property string savedThinkingLevel: ""
@@ -25,7 +25,7 @@ Scope {
   readonly property string thinkingLevel: thinkingLevels.indexOf(savedThinkingLevel) >= 0 ? savedThinkingLevel : defaultThinking
   readonly property int thinkingIndex: thinkingLevels.indexOf(thinkingLevel)
   readonly property color thinkingColor: Format.thinkingColor(thinkingIndex, thinkingLevels.length)
-  readonly property string thinkingName: Format.thinkingName(thinkingLevel)
+  readonly property string thinkingName: info.modes[thinkingLevel]?.name || thinkingLevel
   property var messages: []
   property real revision: -1
   property real resetRevision: 0
@@ -155,11 +155,30 @@ Scope {
     if (reset) { editQueued(); conversationReset(); }
     messagesLoaded(false);
   }
-  function initialize() {
+  // Without a conversation, "status" answers with the selected one.
+  function initialize() { load("status", {}); }
+  // Ctrl+Tab: the next conversation. A queued message goes back into the
+  // composer and the draft stays with its conversation; the next one's draft
+  // comes back. Replies keep running in the background.
+  function cycleConversation(delta) {
+    const keys = Format.conversations;
+    const next = keys[(keys.indexOf(conversation) + delta + keys.length) % keys.length];
+    editQueued();
+    flushDraft();
+    lastError = "";
+    load("select", {conversation: next});
+    return next;
+  }
+  function load(method, params) {
     const loadGeneration = ++generation, draftGeneration = draftRevision;
     loadingMessages = false;
-    request("status", {conversation: conversation}, (result, error) => {
+    request(method, params, (result, error) => {
       if (error || !result || loadGeneration !== generation) return;
+      if (result.conversation !== conversation) {
+        conversation = result.conversation;
+        savedThinkingLevel = ""; thinkingRequests = 0;
+        generating = false; sending = false;
+      }
       messagesUpdating();
       messages = [];
       oldestCursor = ""; hasOlderMessages = false; paginationBlocked = false;
@@ -189,7 +208,7 @@ Scope {
       messagesLoaded(true);
     }, true);
   }
-  // Enter while Gemini works queues the draft; Enter again on an empty composer
+  // Enter while the model works queues the draft; Enter again on an empty composer
   // stops the reply, and the queue leaves as soon as the turn ends.
   function sendMessage() {
     const text = draftText, images = pendingImages;
@@ -244,8 +263,9 @@ Scope {
       if (sendGeneration === generation) messageSent();
     }, true);
   }
-  // Ctrl+Tab steps through thinking levels and wraps around.
+  // Ctrl+L steps through thinking levels (Gemini's dot) and wraps around.
   function cycleThinking(delta) {
+    if (thinkingLevels.length < 2) return thinkingLevel;
     const before = thinkingLevel;
     const level = thinkingLevels[(thinkingIndex + delta + thinkingLevels.length) % thinkingLevels.length];
     savedThinkingLevel = level; ++thinkingRequests;

@@ -220,24 +220,86 @@ func matchPermissionRule(rule string, u acpToolUpdate) bool {
 	}
 }
 
-func (b *backend) evaluatePermission(u acpToolUpdate) string {
-	rules := loadPermissionRules(b.settingsPath)
-	for _, rule := range rules.Deny {
+func (r permissionRules) decide(u acpToolUpdate) string {
+	for _, rule := range r.Deny {
 		if matchPermissionRule(rule, u) {
 			return "deny"
 		}
 	}
-	for _, rule := range rules.Ask {
+	for _, rule := range r.Ask {
 		if matchPermissionRule(rule, u) {
 			return "ask"
 		}
 	}
-	for _, rule := range rules.Allow {
+	for _, rule := range r.Allow {
 		if matchPermissionRule(rule, u) {
 			return "allow"
 		}
 	}
 	return "ask"
+}
+
+// evaluatePermission answers a tool call from the conversation's rules:
+// Antigravity's settings.json for Gemini, its own file for Qwen. A command line is as risky as
+// its riskiest command: "git status && rm -rf ~" is no git command, so every
+// command must be allowed, and any one may ask or deny.
+func (b *backend) evaluatePermission(key string, u acpToolUpdate) string {
+	rules := loadPermissionRules(b.permissionPaths[key])
+	parts := commandParts(commandLine(u))
+	if len(parts) == 0 {
+		return rules.decide(u)
+	}
+	decision := "allow"
+	for _, part := range parts {
+		switch rules.decide(acpToolUpdate{Name: "run_command", Kind: "execute", RawInput: map[string]any{"CommandLine": part}}) {
+		case "deny":
+			return "deny"
+		case "ask":
+			decision = "ask"
+		}
+	}
+	return decision
+}
+
+// commandLine is the shell line a terminal tool call runs, or "".
+func commandLine(u acpToolUpdate) string {
+	if u.resolvedName() != "run_command" && u.Kind != "execute" {
+		return ""
+	}
+	return strings.TrimSpace(rawStringArg(u.params(), "CommandLine", "command"))
+}
+
+// Words that start a shell line without being its command.
+var shellPrefixes = []string{"!", "{", "do", "then", "else", "elif", "if", "while", "until", "time", "exec", "command", "nohup", "env"}
+
+// commandParts splits a shell line into its commands, at ; & | newlines,
+// parentheses and backquotes, each without its leading keywords and
+// VAR=value assignments: "for f in *; do FOO=1 rm $f; done" holds "rm $f".
+func commandParts(line string) []string {
+	var parts []string
+	for _, field := range strings.FieldsFunc(line, func(r rune) bool { return strings.ContainsRune(";&|\n()`", r) }) {
+		words := strings.Fields(field)
+		for len(words) > 0 && (slices.Contains(shellPrefixes, words[0]) || isShellAssignment(words[0])) {
+			words = words[1:]
+		}
+		if len(words) > 0 {
+			parts = append(parts, strings.Join(words, " "))
+		}
+	}
+	return parts
+}
+
+func isShellAssignment(word string) bool {
+	name, _, found := strings.Cut(word, "=")
+	if !found || name == "" {
+		return false
+	}
+	for i, r := range name {
+		if r != '_' && !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') && (i == 0 || !(r >= '0' && r <= '9')) {
+			return false
+		}
+	}
+	return true
 }
 
 func clipMultiline(s string, maxRunes int) string {
@@ -307,7 +369,45 @@ func formatStructuredParams(args map[string]any) string {
 	return clipMultiline(strings.Join(lines, "\n"), 1200)
 }
 
+// isPiConfirmation: pi-acp turns a pi extension's ctx.ui.confirm(title,
+// message) into a permission request for a "pi-ui-<id>" tool call.
+func isPiConfirmation(u acpToolUpdate) bool {
+	return strings.HasPrefix(u.ToolCallID, "pi-ui-")
+}
+
+// The confirm-actions pi extension asks about one tool call per confirmation:
+// its title is the pi tool, its message the command or the file's absolute
+// path. The card's question for each tool:
+var piQuestions = map[string]string{
+	"bash":  "Lancer cette commande ?",
+	"write": "Écrire ce fichier ?",
+	"edit":  "Modifier ce fichier ?",
+}
+
+// piRuleTarget is the tool call that the permission rules judge a pi
+// confirmation as. Any other question matches no rule, so its card shows.
+func piRuleTarget(u acpToolUpdate) acpToolUpdate {
+	params := u.params()
+	subject := rawStringArg(params, "message")
+	switch rawStringArg(params, "title") {
+	case "bash":
+		return acpToolUpdate{Name: "run_command", Kind: "execute", RawInput: map[string]any{"CommandLine": subject}}
+	case "write", "edit":
+		return acpToolUpdate{Name: "write_file", RawInput: map[string]any{"path": subject}}
+	}
+	return u
+}
+
 func permissionPresentation(u acpToolUpdate) (title, subtitle, detail string) {
+	if isPiConfirmation(u) {
+		params := u.params()
+		tool := rawStringArg(params, "title")
+		title = piQuestions[tool]
+		if title == "" {
+			title = sanitizeInline(tool)
+		}
+		return title, "pi", clipMultiline(rawStringArg(params, "message"), 1000)
+	}
 	toolName := u.resolvedName()
 	params := u.params()
 	server, mcpAction, mcpArgs := splitMCPToolName(toolName, params)
@@ -425,7 +525,12 @@ func (b *backend) handleACPPermission(key string, client *acpClient, req acpPerm
 	}
 
 	// Ensure the associated tool call appears in the bubble above the prompt.
-	updateACPTool(run, req.ToolCall)
+	// A pi extension's confirmation is not a tool call: the tool it guards
+	// already has its step.
+	piConfirm := isPiConfirmation(req.ToolCall)
+	if !piConfirm {
+		updateACPTool(run, req.ToolCall)
+	}
 
 	b.permSeq++
 	opts := make([]permissionOption, 0, len(req.Options))
@@ -445,7 +550,11 @@ func (b *backend) handleACPPermission(key string, client *acpClient, req acpPerm
 		return
 	}
 
-	if decision := b.evaluatePermission(req.ToolCall); decision == "allow" || decision == "deny" {
+	ruleTarget := req.ToolCall
+	if piConfirm {
+		ruleTarget = piRuleTarget(req.ToolCall)
+	}
+	if decision := b.evaluatePermission(key, ruleTarget); decision == "allow" || decision == "deny" {
 		if optionID := selectPermissionOption(opts, decision == "allow"); optionID != "" {
 			run.lastEmit = time.Now()
 			b.updateReplyLocked(key, run, "generating") // releases b.mu

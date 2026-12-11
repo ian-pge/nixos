@@ -313,12 +313,22 @@ real recording or account.
 **Cmd+I**, or a right click on the black date/time/weather notch, opens the
 assistant chat; the left click still opens the calendar. The notch grows upward
 from the screen edge, keeping its black fill and concave shoulders, with the
-central capsule's 220 ms motion: the clock fades out as the chat fades in.
+central capsule's 220 ms motion. The date, time and weather row always stays
+along the edge, under the chat.
 **Esc** steps back (help, selection, search, composer), then folds the chat into
 the clock; changing workspace or screen also folds it. The chat takes the keyboard
 like the messenger and dims the background. It replaces the messenger and the top
 bar's keyboard panels; volume, brightness, notifications, media and dictation
 feedback stay available.
+
+While Gemini drives Chrome, one centered line above the date, time and weather
+row shows its last Chrome action until the next one (an icon for click, hover,
+navigate, type, read, screenshot, wait or script, Gemini's summary, then a
+spinner or a check as on the chat's tool steps), even with the chat closed. It takes neither the keyboard nor the screen, nor any extra
+width. An open chat folds into it, unless it was opened during that reply or a
+permission needs an answer; Cmd+I or a click on the line opens the chat, and
+Cmd+I folds it again. When the reply ends, the chat opens on its answer. Outside
+such a reply there is no line, and Cmd+I simply opens or closes the chat.
 
 The chat runs **Gemini** (lavender, matching the AI quota dials) through Antigravity's **ACP** server
 (`agy acp`, `auto` mode, [backend README](../tools/quickshell/assistant/README.md))
@@ -337,11 +347,20 @@ approves and **Escape** rejects, resuming the same turn.
 Model reasoning (`agent_thought_chunk`) streams in a compact preview while
 thinking and collapses to a clickable toggle once the answer begins.
 
-**Ctrl+Tab** (or Shift+Tab), or a click on the big dot right of the composer,
-toggles between two modes: green for fast **Gemini 4 Hydrogen** (`low`, default)
-and red for deep **Gemini 4 Neon** (`xhigh`). The choice persists across restarts
-and updates both `model` and `thought_level` on a running ACP session immediately
-via `session/set_config_option`.
+**Ctrl+Tab** (or Ctrl+Shift+Tab) switches the chat between **Gemini** and
+**Qwen 4** (sky), which runs locally: pi through `pi-acp`, on the
+`llama-server` of `system/llama-cpp.nix`. Each keeps its own conversation and
+draft, a reply goes on in the background, and the backend remembers the choice.
+Qwen has its own permission rules, `packages/quickshell/pi-agent/permissions.json`: reads, searches, file changes and ordinary commands run freely, and risky commands (`rm`, `sudo`, `git push`…) show the same card.
+
+**Ctrl+L**, or a click on the big dot right of the composer, toggles between
+the model's two modes, green for fast and red for deep. For Gemini: **Gemini 4
+Hydrogen** (`low`, default) or **Gemini 4 Neon** (`xhigh`). For Qwen, whose chat
+template only turns reasoning on or off: no reasoning (`off`, default) or
+reasoning (`high`). Each conversation keeps its choice across restarts, and it
+reaches a running ACP session immediately via `session/set_config_option`
+(`model` and `thought_level` for Gemini, `thought_level` for Qwen). **Ctrl+H**
+moves to the messages; **i** or **Enter** comes back to the composer.
 
 Above the reply, each tool call is one short step: a Catppuccin icon by kind
 (green terminal, yellow read, peach edit, sky web search, sapphire web page,
@@ -365,7 +384,7 @@ reply and clears the conversation and its ACP session, keeping the unsent draft.
 History, drafts and the selected model survive restarts in
 `~/.local/state/quickshell-assistant`. The composer has Vim editing, Enter /
 Shift+Enter, **Ctrl+Space** expansion, **Alt+Tab** Gemini correction (ephemeral
-`agy acp` that refuses every tool) and **Ctrl+Alt+Tab** local Qwen correction (Ollama). **Ctrl+J/K** (or j/k) select messages, `y` copies the
+`agy acp` that refuses every tool) and **Ctrl+Alt+Tab** local Qwen 4 correction (llama.cpp). **Ctrl+J/K** (or j/k) select messages, `y` copies the
 selection or the message's Markdown source, `l` opens its first link, **Ctrl+/**
 searches the current conversation (accent-insensitive, Enter or Ctrl+J/K between
 matches), **Ctrl +/−/0** and Ctrl+wheel zoom, and `?` lists the shortcuts.

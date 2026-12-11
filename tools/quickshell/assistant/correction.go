@@ -60,8 +60,16 @@ func correctSpelling(ctx context.Context, endpoint, source string) (correctionRe
 		return empty, nil
 	}
 	schema := object{"type": "object", "properties": object{"text": object{"type": "string"}, "explanations": object{"type": "array", "items": object{"type": "object", "properties": object{"from": object{"type": "string"}, "to": object{"type": "string"}, "reason": object{"type": "string"}}, "required": []string{"from", "to", "reason"}, "additionalProperties": false}}}, "required": []string{"text", "explanations"}, "additionalProperties": false}
-	// Proofreading uses a direct answer to keep the interactive preview quick.
-	body, _ := json.Marshal(object{"model": model, "messages": []object{{"role": "system", "content": correctionPrompt}, {"role": "user", "content": source}}, "stream": false, "think": false, "format": schema, "keep_alive": "10m", "options": object{"num_ctx": 32768, "num_predict": 4096, "temperature": 0}})
+	// Proofreading uses a direct answer, without reasoning, to keep the
+	// interactive preview quick; the JSON schema constrains the output.
+	body, _ := json.Marshal(object{
+		"messages":             []object{{"role": "system", "content": correctionPrompt}, {"role": "user", "content": source}},
+		"stream":               false,
+		"chat_template_kwargs": object{"enable_thinking": false},
+		"response_format":      object{"type": "json_schema", "json_schema": object{"name": "correction", "strict": true, "schema": schema}},
+		"max_tokens":           4096,
+		"temperature":          0,
+	})
 	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(body))
 	if err != nil {
 		return empty, fail("correction", "Impossible de contacter le modèle local.")
@@ -76,16 +84,18 @@ func correctSpelling(ctx context.Context, endpoint, source string) (correctionRe
 	}
 	defer response.Body.Close()
 	var reply struct {
-		Message struct {
-			Content string `json:"content"`
-		} `json:"message"`
-		Done  bool   `json:"done"`
-		Error string `json:"error"`
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+			FinishReason string `json:"finish_reason"`
+		} `json:"choices"`
 	}
-	if response.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(response.Body, 256*1024)).Decode(&reply) != nil || !reply.Done || reply.Error != "" {
+	// A reply cut by max_tokens ("length") is incomplete.
+	if response.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(response.Body, 256*1024)).Decode(&reply) != nil || len(reply.Choices) != 1 || reply.Choices[0].FinishReason != "stop" {
 		return empty, fail("correction", "Le modèle local n’a pas renvoyé de correction complète.")
 	}
-	return parseCorrection(source, reply.Message.Content)
+	return parseCorrection(source, reply.Choices[0].Message.Content)
 }
 
 func parseCorrection(source, raw string) (correctionResult, error) {

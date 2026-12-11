@@ -25,6 +25,27 @@ FocusScope {
     return null;
   }
   readonly property bool showingPermission: !!activePermission && !showingCorrection
+  // Compact, set by the notch (AssistantController.compact) while Gemini
+  // drives Chrome: one line above the clock instead of the chat, with what
+  // Gemini does right now. A click or Cmd+I opens the chat again.
+  property bool compact: false
+  readonly property var liveReply: {
+    const m = messages.length ? messages[messages.length - 1] : null;
+    return m && !m.isSender && m.state === "generating" ? m : null;
+  }
+  // The last Chrome action stays shown until the next one; the reasoning
+  // only fills the line before the first.
+  readonly property var compactStep: {
+    const steps = liveReply?.steps || [];
+    for (let i = steps.length - 1; i >= 0; --i) if (steps[i].kind === "browser") return steps[i];
+    return null;
+  }
+  readonly property string compactText: liveReply?.permission ? "Autorisation demandée · Cmd+I"
+    : compactStep?.summary || liveReply?.activity || "Réflexion…"
+  readonly property var compactStyle: liveReply?.permission || !compactStep ? null
+    : Format.browserActionStyle(compactStep.action)
+  property bool restoreComposerAfterCompact: false
+  signal expandRequested()
   property string submittedPermissionID: ""
   property bool restoreComposerAfterPermission: false
   readonly property real correctionHeight: correctionReport.implicitHeight
@@ -85,7 +106,7 @@ FocusScope {
     if (viewerOpen) viewerIndex = Math.max(0, Math.min(viewerUrls.length - 1, viewerIndex + delta));
   }
   function closeViewer() { viewerIndex = -1; viewerUrls = []; }
-  readonly property bool canUseShortcuts: active && windowFocused && !helpOpen && !showingCorrection && !showingPermission
+  readonly property bool canUseShortcuts: active && windowFocused && !helpOpen && !showingCorrection && !showingPermission && !compact
   readonly property bool canUseComposerShortcuts: canUseShortcuts && composer.activeFocus && !composer.inputMethodComposing
   readonly property bool canUseMessageShortcuts: canUseShortcuts && !composer.activeFocus && !searchField.activeFocus
   signal closeRequested()
@@ -241,11 +262,18 @@ FocusScope {
       } finally { correctingSpelling = false; }
     }, provider);
   }
-  // Ctrl+Tab toggles between fast Hydrogen and deep Neon modes.
+  // Ctrl+L toggles the model's two modes (the dot): Gemini between fast
+  // Hydrogen and deep Neon, Qwen between no reasoning and reasoning.
   function cycleThinking(delta) {
-    if (!active) return;
+    if (!active || root.assistantData.thinkingLevels.length < 2) return;
     root.assistantData.cycleThinking(delta);
     showNotice("Mode · " + root.assistantData.thinkingName);
+  }
+  // Ctrl+Tab steps through the conversations: Gemini, Qwen 4.
+  function cycleConversation(delta) {
+    if (!active) return;
+    const next = root.assistantData.cycleConversation(delta);
+    showNotice("Model · " + Format.conversationInfo[next].title);
   }
   function handleEscape() {
     if (showingCorrection) { assistantData.decideCorrection(false); return; }
@@ -319,6 +347,19 @@ FocusScope {
     }
   }
   onShowingCorrectionChanged: if (showingCorrection && activeFocus) navigationFocus.forceActiveFocus()
+  // The hidden composer must not keep the focus of the compact line.
+  onCompactChanged: {
+    if (compact) {
+      restoreComposerAfterCompact = composer.activeFocus;
+      if (activeFocus) navigationFocus.forceActiveFocus();
+    } else {
+      if (active) { pinLatest = true; Qt.callLater(scrollToEnd); }
+      if (restoreComposerAfterCompact) {
+        restoreComposerAfterCompact = false;
+        if (active && windowFocused && !showingPermission && !showingCorrection && !helpOpen) Qt.callLater(compose);
+      }
+    }
+  }
   Shortcut {
     sequences: ["Return", "Enter"]; context: Qt.ApplicationShortcut; autoRepeat: false
     enabled: root.active && root.windowFocused && root.showingCorrection
@@ -342,6 +383,11 @@ FocusScope {
   Keys.onPressed: event => {
     if (!root.active || !root.windowFocused) return;
     if (event.key === Qt.Key_Escape) { root.handleEscape(); event.accepted = true; return; }
+    if (root.compact) {
+      if (!event.isAutoRepeat && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.text === "i")) root.expandRequested();
+      event.accepted = true;
+      return;
+    }
     if (root.showingPermission) {
       if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
         if (!event.isAutoRepeat) root.decidePermission(true);
@@ -374,12 +420,12 @@ FocusScope {
   Shortcut {
     sequence: "Ctrl+Tab"; context: Qt.ApplicationShortcut; autoRepeat: false
     enabled: root.canUseShortcuts && !composer.inputMethodComposing
-    onActivated: root.cycleThinking(1)
+    onActivated: root.cycleConversation(1)
   }
   Shortcut {
     sequences: ["Ctrl+Shift+Tab", "Ctrl+Shift+Backtab"]; context: Qt.ApplicationShortcut; autoRepeat: false
     enabled: root.canUseShortcuts && !composer.inputMethodComposing
-    onActivated: root.cycleThinking(-1)
+    onActivated: root.cycleConversation(-1)
   }
   Shortcut {
     sequence: "Ctrl+Space"; context: Qt.ApplicationShortcut; autoRepeat: false
@@ -409,7 +455,7 @@ FocusScope {
   Shortcut {
     sequence: "Ctrl+L"; context: Qt.ApplicationShortcut; autoRepeat: false
     enabled: root.canUseShortcuts
-    onActivated: root.compose()
+    onActivated: root.cycleThinking(1)
   }
   Shortcut {
     sequence: "Ctrl+J"; context: Qt.ApplicationShortcut
@@ -438,7 +484,7 @@ FocusScope {
     id: chatSurface
     objectName: "assistantChatSurface"
     anchors.fill: parent
-    visible: !root.showingCorrection
+    visible: !root.showingCorrection && !root.compact
     layer.enabled: root.showingPermission
     layer.effect: MultiEffect {
       blurEnabled: true
@@ -661,6 +707,7 @@ FocusScope {
         onImageRequested: (url, urls) => root.openImage(url, urls)
       }
       AssistantThinkingDot {
+        visible: root.assistantData.thinkingLevels.length > 1
         // Centered on the composer's buttons, which stay at its bottom.
         Layout.alignment: Qt.AlignBottom
         Layout.bottomMargin: composerSurface.buttonCenter - height / 2
@@ -669,6 +716,59 @@ FocusScope {
         onClicked: root.cycleThinking(1)
       }
     }
+    }
+  }
+  // The compact line: Gemini's last Chrome action, its status after it.
+  Item {
+    id: compactLine
+    objectName: "assistantCompact"
+    anchors.fill: parent
+    visible: root.compact
+    // Centered over the clock, in its type: Ubuntu Medium at the bar's scale.
+    Row {
+      id: compactRow
+      anchors.centerIn: parent
+      readonly property real maximumWidth: parent.width - 28
+      spacing: Theme.barSize(7)
+      // What the action does to the page.
+      Icon {
+        objectName: "assistantCompactAction"
+        anchors.verticalCenter: parent.verticalCenter
+        visible: !!root.compactStyle
+        name: root.compactStyle?.icon || ""
+        size: Theme.barSize(14)
+        color: root.compactStyle?.color || Theme.foreground
+      }
+      Text {
+        objectName: "assistantCompactLabel"
+        anchors.verticalCenter: parent.verticalCenter
+        width: Math.min(implicitWidth, compactRow.maximumWidth - x - (compactStatus.visible ? compactStatus.width + compactRow.spacing : 0))
+        text: root.compactText
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        color: Theme.foreground
+        font { family: "Ubuntu"; pixelSize: Theme.barSize(12); weight: Font.Medium }
+      }
+      // The action's status, as on the chat's tool steps: a spinner, then a check.
+      Icon {
+        id: compactStatus
+        objectName: "assistantCompactStatus"
+        anchors.verticalCenter: parent.verticalCenter
+        visible: !!root.compactStyle
+        readonly property string status: root.compactStep?.status || ""
+        size: Theme.barSize(13)
+        spinning: status === "running"
+        name: status === "running" ? "loader-circle" : status === "failed" ? "x" : status === "done" ? "check" : "minus"
+        color: status === "running" ? root.compactStyle?.color || Theme.foreground
+          : status === "failed" ? Theme.error
+          : status === "done" ? Qt.alpha("#a6da95", 0.8) : Theme.inactive
+      }
+    }
+    MouseArea {
+      objectName: "assistantCompactExpand"
+      anchors.fill: parent
+      cursorShape: Qt.PointingHandCursor
+      onClicked: root.expandRequested()
     }
   }
   AssistantPermission {
@@ -707,12 +807,13 @@ FocusScope {
           "CONVERSATION",
           "Enter     Send · Shift + Enter     New line",
           "Ctrl + s     Reset conversation and context (draft kept)",
-          "Ctrl + Tab / + Shift     Mode: Hydrogen (fast) ↔ Neon (deep)",
+          "Ctrl + Tab / + Shift     Model: Gemini ↔ Qwen 4 (local)",
+          "Ctrl + l     Gemini: Hydrogen (fast, green) ↔ Neon (deep, red)",
           "Enter during a reply     Queue the message · again, empty     Stop and send it",
           "Send button during a reply, empty composer     Stop the reply",
           "Ctrl + Space     Expand / restore the writing area",
           "Alt + Tab     Correct with Gemini · Ctrl + Alt + Tab     Qwen · + Shift: undo",
-          "Ctrl + h / Ctrl + l     Messages / composer",
+          "Ctrl + h     Messages · i or Enter     Back to the composer",
           "MESSAGES",
           "Ctrl + j / k  or  j / k     Select the next / previous message",
           "y     Copy the selection, else the message's Markdown",
@@ -720,7 +821,7 @@ FocusScope {
           "o     Open the message's image · then h / l     Other images · o / Esc     Close",
           "Ctrl + /  or  /     Search · n / N or Ctrl + j / k     Next / previous match",
           "Ctrl + + / − / 0, Ctrl + wheel     Text size",
-          "Esc     Step back, then fold into the clock · Cmd + I     Toggle"
+          "Esc     Step back, then fold into the clock · Cmd + I     Toggle (driving Chrome: line ↔ chat)"
         ]
         delegate: Text {
           required property string modelData

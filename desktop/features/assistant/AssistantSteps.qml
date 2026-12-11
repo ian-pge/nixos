@@ -115,21 +115,14 @@ Item {
         anchors.left: chevron.right
         anchors.leftMargin: 6
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 2
+        spacing: 4
         Repeater {
           model: root.distinctKinds.length ? root.distinctKinds : ["thought"]
-          Rectangle {
+          Icon {
             required property string modelData
-            readonly property color tint: modelData === "thought" ? Theme.pink : root.style(modelData).color
-            width: Math.round(root.iconBox * 0.9); height: width; radius: width / 2
-            color: Qt.tint(Theme.surface, Qt.alpha(tint, 0.22))
-            border { width: 1.5; color: Theme.surface }
-            Icon {
-              anchors.centerIn: parent
-              name: parent.modelData === "thought" ? "brain" : root.style(parent.modelData).icon
-              size: parent.width * 0.58
-              color: parent.tint
-            }
+            name: modelData === "thought" ? "brain" : root.style(modelData).icon
+            size: Math.round(root.iconBox * 0.68)
+            color: modelData === "thought" ? Theme.pink : root.style(modelData).color
           }
         }
       }
@@ -170,15 +163,14 @@ Item {
         Item {
           width: parent.width
           height: Math.max(root.iconBox, stepLabel.implicitHeight)
-          Rectangle {
+          Item {
             id: stepIcon
             anchors.verticalCenter: parent.verticalCenter
-            width: root.iconBox; height: width; radius: 6
-            color: Qt.alpha(stepItem.stepStyle.color, stepItem.note ? 0.10 : 0.18)
+            width: root.iconBox; height: width
             Icon {
               anchors.centerIn: parent
               name: stepItem.stepStyle.icon
-              size: parent.width * 0.62
+              size: parent.width * 0.72
               color: stepItem.stepStyle.color
             }
           }
@@ -249,12 +241,11 @@ Item {
       visible: root.expanded && !root.live && root.thoughtHtml !== ""
       width: parent.width
       height: visible ? Math.max(root.iconBox, thoughtLabel.implicitHeight) : 0
-      Rectangle {
+      Item {
         id: thoughtIcon
         anchors.verticalCenter: parent.verticalCenter
-        width: root.iconBox; height: width; radius: 6
-        color: Qt.alpha(Theme.pink, 0.16)
-        Icon { anchors.centerIn: parent; name: "brain"; size: parent.width * 0.62; color: Theme.pink }
+        width: root.iconBox; height: width
+        Icon { anchors.centerIn: parent; name: "brain"; size: parent.width * 0.72; color: Theme.pink }
       }
       Text {
         id: thoughtLabel

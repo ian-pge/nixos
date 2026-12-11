@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -78,8 +79,12 @@ type acpToolUpdate struct {
 // agentRun.steps.
 type acpToolCall struct {
 	name, summary, title, detail string
-	step                         int
-	outputFailed                 bool
+	// The ACP kind, first title and latest arguments as sent: later
+	// updates may omit them.
+	kind, rawTitle string
+	params         map[string]any
+	step           int
+	outputFailed   bool
 }
 
 // The reply shown for one prompt: the activity steps (tool calls and the
@@ -437,10 +442,26 @@ func updateACPTool(run *agentRun, u acpToolUpdate) bool {
 	if call.title == "" && u.Title != "" && u.Title != call.name && u.Title != "Terminal" {
 		call.title = sanitizeInline(u.Title)
 	}
+	if call.rawTitle == "" {
+		call.rawTitle = u.Title
+	}
+	if u.Kind != "" {
+		call.kind = u.Kind
+	}
+	if len(params) > 0 {
+		call.params = params
+	}
 	server, action, _ := splitMCPToolName(call.name, params)
 	step := run.steps[call.step]
-	step.Kind = toolKind(call.name, server, u.Kind)
+	step.Kind = toolKind(call.name, server, call.kind)
+	step.Action = ""
+	if step.Kind == "browser" {
+		step.Action = browserAction(cmp.Or(action, call.name))
+	}
 	step.Summary = call.summary
+	if step.Summary == "" {
+		step.Summary = piToolSummary(call.rawTitle, call.params)
+	}
 	if step.Summary == "" {
 		step.Summary = call.title
 	}
@@ -570,6 +591,61 @@ func toolKind(name, server, acpKind string) string {
 		return "image"
 	}
 	return "tool"
+}
+
+// browserAction groups Chrome DevTools MCP tools by what they do to the page,
+// for the line shown while Gemini drives Chrome: click, hover, navigate, type,
+// read, look, wait or script. Other tools (DevTools, extensions) have none.
+func browserAction(name string) string {
+	switch name {
+	case "click", "click_at", "drag", "handle_dialog":
+		return "click"
+	case "hover":
+		return "hover"
+	case "navigate", "navigate_page", "new_page", "select_page", "close_page":
+		return "navigate"
+	case "fill", "fill_form", "type_text", "press_key", "upload_file":
+		return "type"
+	case "take_snapshot", "list_pages", "get_tab_id":
+		return "read"
+	case "screenshot", "take_screenshot":
+		return "look"
+	case "wait_for":
+		return "wait"
+	case "evaluate", "evaluate_script":
+		return "script"
+	}
+	return ""
+}
+
+// piToolSummary describes pi's file tools, which pi-acp titles with their bare
+// name ("read", "write"…) and no toolSummary: "Lit config.json". Its bash
+// calls already carry the command as their title.
+func piToolSummary(title string, params map[string]any) string {
+	name := func() string {
+		if path := rawStringArg(params, "path"); path != "" {
+			return filepath.Base(path)
+		}
+		return ""
+	}
+	switch title {
+	case "read":
+		return strings.TrimSpace("Lit " + name())
+	case "write":
+		return strings.TrimSpace("Écrit " + name())
+	case "edit":
+		return strings.TrimSpace("Modifie " + name())
+	case "ls":
+		return strings.TrimSpace("Liste " + name())
+	case "grep":
+		if pattern := rawStringArg(params, "pattern"); pattern != "" {
+			return "Cherche « " + sanitizeInline(pattern) + " »"
+		}
+		return "Cherche dans les fichiers"
+	case "find":
+		return "Cherche des fichiers"
+	}
+	return ""
 }
 
 // humanToolName is the fallback summary when the agent gave none:
@@ -880,19 +956,20 @@ func hasConfigOption(options []acpConfigOption, id, value string) (present bool,
 	return false, false
 }
 
-// The Antigravity ACP server, shared by the chat and Alt+Tab correction.
+// The ACP server of each conversation: Antigravity, shared by the chat and
+// Alt+Tab correction, or pi-acp for Qwen 4 (its wrapper sets pi's agent
+// directory).
 func (b *backend) acpCommand(key string) []string {
 	if override, ok := b.acpCommands[key]; ok && len(override) > 0 {
 		return append([]string{}, override...)
 	}
-	if key != "gemini" {
-		return nil
+	switch key {
+	case "gemini":
+		return []string{cmp.Or(os.Getenv("QUICKSHELL_ASSISTANT_AGY"), "agy"), "acp", "--include-default-customizations=false"}
+	case "qwen":
+		return []string{cmp.Or(os.Getenv("QUICKSHELL_ASSISTANT_PI_ACP"), "pi-acp")}
 	}
-	bin := os.Getenv("QUICKSHELL_ASSISTANT_AGY")
-	if bin == "" {
-		bin = "agy"
-	}
-	return []string{bin, "acp", "--include-default-customizations=false"}
+	return nil
 }
 
 func (b *backend) sessionDir(key string) string {

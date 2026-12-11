@@ -465,7 +465,7 @@ ShellRoot {
       verify(find("assistantModelCard").visible, "An empty conversation shows the model card");
       verify(find("assistantModelLogo").source.toString().includes(encodeURIComponent("rgb(183,189,248)")));
     }
-    function test_ctrl_tab_sets_thinking_from_green_to_red() {
+    function test_ctrl_l_sets_gemini_thinking_from_green_to_red() {
       const dot = find("assistantThinkingDot"), surface = find("assistantComposerSurface");
       verify(dot.visible);
       const dotX = dot.mapToItem(panel, 0, 0).x, surfaceRight = surface.mapToItem(panel, surface.width, 0).x;
@@ -476,11 +476,11 @@ ShellRoot {
       compare(store.thinkingLevel, "low"); compare(String(dot.color), "#a6da95");
       compare(store.modelLabel, "Gemini 4 Hydrogen · Fast");
       const colors = [];
-      for (let i = 0; i < 2; ++i) { keyClick(Qt.Key_Tab, Qt.ControlModifier); colors.push(store.thinkingLevel + " " + store.thinkingColor); }
-      compare(store.draftText, "abc", "Ctrl+Tab never types a tab");
+      for (let i = 0; i < 2; ++i) { keyClick(Qt.Key_L, Qt.ControlModifier); colors.push(store.thinkingLevel + " " + store.thinkingColor); }
+      compare(store.draftText, "abc", "Ctrl+L never types an l");
       compare(colors.join(", "), "xhigh #ed8796, low #a6da95");
       // A streamed snapshot sent before the change cannot bring the old level back.
-      keyClick(Qt.Key_Tab, Qt.ControlModifier);
+      keyClick(Qt.Key_L, Qt.ControlModifier);
       compare(store.thinkingLevel, "xhigh");
       compare(store.modelLabel, "Gemini 4 Neon · Deep");
       stream(1, [], {thinkingLevel: "low"});
@@ -489,13 +489,48 @@ ShellRoot {
       for (let i = 0; i < 2; ++i) store.respond("setThinking", snapshot(i + 2, undefined, {thinkingLevel: "low"}));
       store.respond("setThinking", null, {message: "Could not save the thinking level."});
       compare(store.thinkingLevel, "low");
-      keyClick(Qt.Key_Backtab, Qt.ControlModifier | Qt.ShiftModifier);
+      keyClick(Qt.Key_L, Qt.ControlModifier);
       compare(store.thinkingLevel, "xhigh");
+      compare(store.pending("select").length, 0, "Ctrl+L never switches the model");
       compare(store.pending("setThinking").pop().params.conversation, "gemini");
       compare(find("assistantNoticeText").text, "Mode · Neon · Deep");
       mouseClick(dot);
       compare(store.thinkingLevel, "low", "A click toggles back to fast Hydrogen");
       compare(find("assistantNoticeText").text, "Mode · Hydrogen · Fast");
+    }
+    function test_ctrl_tab_switches_between_gemini_and_qwen() {
+      store.draftText = "pour Gemini";
+      stream(1, [store.message("g", "assistant", "Réponse Gemini")]);
+      keyClick(Qt.Key_Tab, Qt.ControlModifier);
+      compare(store.draftText, "pour Gemini", "Ctrl+Tab never types a tab");
+      const saved = store.pending("saveDraft").pop();
+      compare(saved.params.conversation, "gemini"); compare(saved.params.text, "pour Gemini", "The draft stays with Gemini");
+      compare(store.pending("select")[0].params.conversation, "qwen");
+      compare(find("assistantNoticeText").text, "Model · Qwen 4");
+      store.respond("select", snapshot(2, [], {conversation: "qwen", draft: "pour Qwen", thinkingLevel: "off", thinkingLevels: ["off", "high"]}));
+      compare(store.conversation, "qwen"); compare(store.title, "Qwen 4"); compare(store.modelLabel, "Qwen 4 · Local · Fast");
+      compare(store.messages.length, 0, "Gemini's messages leave with it");
+      compare(store.draftText, "pour Qwen", "Qwen's draft comes back");
+      verify(find("assistantModelLogo").source.toString().includes(encodeURIComponent("rgb(145,215,227)")), "The Qwen mark in Sky");
+      const dot = find("assistantThinkingDot");
+      verify(dot.visible, "Qwen has its own dot");
+      compare(dot.color, Qt.color("#a6da95"), "Green without reasoning");
+      keyClick(Qt.Key_L, Qt.ControlModifier);
+      compare(store.pending("setThinking").pop().params, {conversation: "qwen", level: "high"});
+      compare(store.thinkingLevel, "high"); compare(store.modelLabel, "Qwen 4 · Local · Thinking");
+      compare(dot.color, Qt.color("#ed8796"), "Red with reasoning");
+      compare(find("assistantNoticeText").text, "Mode · Thinking");
+      // A late Gemini snapshot never shows in Qwen's conversation.
+      stream(3, [store.message("g2", "assistant", "Encore Gemini")]);
+      compare(store.messages.length, 0);
+      store.draftText = "Salut Qwen";
+      keyClick(Qt.Key_Return);
+      compare(store.pending("send")[0].params.conversation, "qwen");
+      keyClick(Qt.Key_Backtab, Qt.ControlModifier | Qt.ShiftModifier);
+      compare(store.pending("select")[0].params.conversation, "gemini", "Ctrl+Shift+Tab goes back");
+      store.respond("select", snapshot(4, [store.message("g", "assistant", "Réponse Gemini")], {draft: "pour Gemini"}));
+      compare(store.title, "Gemini"); verify(find("assistantThinkingDot").visible);
+      compare(store.messages.length, 1);
     }
     function test_composer_buttons_stay_centered_at_every_text_size() {
       const surface = find("assistantComposerSurface"), reset = find("assistantReset"), action = find("assistantAction");
@@ -592,10 +627,15 @@ ShellRoot {
       verify(assistant.visible); verify(notch.active);
       // Monotone growth on both axes, bottom edge fixed.
       let previous = notch.height;
-      tryVerify(() => { verify(notch.height >= previous); previous = notch.height; return notch.height === notch.panelHeight; }, 1000);
+      tryVerify(() => { verify(notch.height >= previous); previous = notch.height; return notch.height === notch.compactHeight + notch.panelHeight; }, 1000);
       compare(notch.width, notch.panelWidth + 2 * notch.openCorner);
       compare(notch.mapToItem(window.contentItem, 0, notch.height).y, window.height);
-      tryCompare(findChild(notch, "calendarNotch"), "visible", false);
+      // The date, time and weather row stays along the edge, under the chat.
+      const clock = findChild(notch, "calendarNotch");
+      verify(clock.visible); compare(clock.opacity, 1);
+      compare(clock.mapToItem(window.contentItem, 0, clock.height).y, window.height);
+      const chat = findChild(notch, "assistantChatSurface");
+      verify(chat.mapToItem(window.contentItem, 0, chat.height).y <= clock.mapToItem(window.contentItem, 0, 0).y + 1, "The chat sits above the clock row");
       tryCompare(findChild(notch, "assistantPanel"), "opacity", 1);
       assistant.hide();
       tryCompare(notch, "height", compactHeight, 1000);
@@ -619,30 +659,109 @@ ShellRoot {
         assistant.visible = true;
         const report = findChild(notch,"assistantCorrectionReport");
         const scroll = findChild(notch,"assistantCorrectionScroll");
-        tryVerify(() => notch.height === Math.ceil(report.implicitHeight));
+        tryVerify(() => notch.height === notch.compactHeight + Math.ceil(report.implicitHeight));
         verify(notch.height < 250,"The loading panel fits a short source");
         const loadingHeight = notch.height;
         update(shortReport);
-        tryVerify(() => notch.height > loadingHeight && notch.height === Math.ceil(report.implicitHeight));
+        tryVerify(() => notch.height > loadingHeight && notch.height === notch.compactHeight + Math.ceil(report.implicitHeight));
         verify(notch.height < 400,"A short correction leaves the rest of the screen free");
         verify(scroll.contentHeight <= scroll.availableHeight + 1,"The full report fits without scrolling");
         compare(notch.mapToItem(window.contentItem,0,notch.height).y,window.height);
         const wideHeight = notch.height;
         notch.availableWidth = 480;
-        tryVerify(() => notch.height > wideHeight && notch.height === Math.ceil(report.implicitHeight));
+        tryVerify(() => notch.height > wideHeight && notch.height === notch.compactHeight + Math.ceil(report.implicitHeight));
         notch.availableWidth = 1400;
         tryCompare(notch,"height",wideHeight);
         const screenshot=Quickshell.env("QS_CORRECTION_COMPACT_SCREENSHOT");
         if(screenshot)grabImage(notch).save(screenshot);
         update(Object.assign({},shortReport,{html:"<p>Une longue correction.</p>".repeat(90)}));
-        tryCompare(notch,"height",notch.maximumPanelHeight);
+        tryCompare(notch,"height",notch.maximumHeight);
         verify(scroll.contentHeight > scroll.availableHeight,"Long reports scroll inside the capped panel");
         compare(notch.mapToItem(window.contentItem,0,notch.height).y,window.height);
         update(shortReport);
         tryCompare(notch,"height",wideHeight);
         store.dismissCorrection();
-        tryCompare(notch,"height",notch.maximumPanelHeight,1000,"The conversation keeps its existing height");
+        tryCompare(notch,"height",notch.maximumHeight,1000,"The conversation keeps its existing height");
       } finally {assistant.visible=false;assistant.passive=false;}
+    }
+    function test_line_above_the_clock_only_while_gemini_drives_chrome() {
+      panel.active = false;
+      const controller = create("../shell/AssistantController.qml", fixture,
+        {assistantData: store, focusedMonitor: "eDP-1", availableMonitors: ["eDP-1"]});
+      notch = create("../bar/BottomNotch.qml", window.contentItem,
+        {calendar: calendar, assistant: controller, panelWindow: null, monitorName: "eDP-1",
+         availableWidth: 1400, availableHeight: 940, windowFocused: true});
+      notch.anchors.bottom = window.contentItem.bottom;
+      const clock = findChild(notch, "calendarNotch");
+      const label = () => findChild(notch, "assistantCompactLabel");
+      const lineHeight = notch.compactHeight + notch.lineHeight;
+      const chrome = (id, activity, extra) => store.message(id, "assistant", "…", Object.assign({state: "generating", thinking: true, activity: activity,
+        steps: [{kind: "note", summary: "J’ouvre la page.", status: "done"}, {kind: "browser", action: "navigate", summary: "Ouvre la page", detail: "{}", status: "done"}]}, extra || {}));
+      const done = id => store.message(id, "assistant", "Voilà.", {state: "complete", thinking: false});
+      const clockAtTheBottom = () => {
+        verify(clock.visible && clock.opacity > 0.99, "The clock row stays");
+        compare(clock.mapToItem(window.contentItem, 0, clock.height).y, window.height);
+      };
+      const lined = () => { tryCompare(notch, "height", lineHeight, 1000); compare(notch.width, notch.compactWidth, "The line does not widen the notch"); clockAtTheBottom(); };
+      const full = message => { tryCompare(notch, "height", notch.maximumHeight, 1000, message); verify(controller.visible && !controller.compact); clockAtTheBottom(); };
+      const closed = message => { tryCompare(notch, "height", notch.compactHeight, 1000, message); verify(!controller.compact); };
+
+      // Chat closed: Gemini driving Chrome shows the line above the clock.
+      stream(1, [store.message("u", "user", "Ouvre la météo"), chrome("a", "Je cherche la ville")], {generating: true});
+      verify(!controller.visible && controller.compact);
+      lined();
+      verify(!notch.active && !notch.wantsKeyboard, "No keyboard nor dimming for the line");
+      compare(label().text, "Ouvre la page", "The last Chrome action stays, not the reasoning after it");
+      compare(findChild(notch, "assistantCompactAction").name, "globe");
+      verify(Qt.colorEqual(findChild(notch, "assistantCompactAction").color, "#7dc4e4"), "Navigation is Sapphire");
+      compare(findChild(notch, "assistantCompactStatus").name, "check", "A finished action shows its check");
+      verify(!findChild(notch, "assistantChatSurface").visible);
+      const screenshot = Quickshell.env("QS_COMPACT_SCREENSHOT");
+      if (screenshot) { wait(300); grabImage(notch).save(screenshot); }
+      stream(2, [chrome("a", "Clique", {thinking: false, permission: {requestId: "p", title: "Click", options: [{id: "allow", kind: "allow_once"}]}})], {generating: true});
+      verify(label().text.indexOf("Cmd+I") >= 0, "A permission while closed points to Cmd+I");
+      // Cmd+I opens the chat, which stays open for this reply; Cmd+I folds it again.
+      controller.toggle("eDP-1");
+      full("Cmd+I opens the chat");
+      stream(3, [chrome("a", "Défile")], {generating: true});
+      verify(!controller.compact, "Opened during this reply: it stays open");
+      controller.toggle("eDP-1");
+      verify(controller.visible && controller.compact, "Cmd+I folds the chat while Gemini drives Chrome");
+      lined();
+      controller.toggle("eDP-1");
+      full("and opens it again");
+      // Without Chrome, Cmd+I closes the chat, and no line remains.
+      stream(4, [done("a")]);
+      full("The answer keeps the chat open");
+      controller.toggle("eDP-1");
+      verify(!controller.visible);
+      closed("Closed outside a Chrome reply: no line");
+
+      // Closed: the line during the reply, then the chat opens on its answer.
+      stream(5, [store.message("u2", "user", "Et samedi ?"), chrome("b", "Ouvre samedi")], {generating: true});
+      lined();
+      stream(6, [done("b")]);
+      full("The end of the Chrome reply opens the chat");
+      // Open: a new Chrome reply folds it; a click opens it; a permission keeps it open.
+      stream(7, [store.message("u3", "user", "Et dimanche ?"), chrome("c", "Ouvre dimanche")], {generating: true});
+      verify(controller.compact);
+      lined();
+      const expand = findChild(notch, "assistantCompactExpand");
+      mouseClick(expand, expand.width / 2, expand.height / 2);
+      full("A click opens the chat");
+      stream(8, [store.message("u4", "user", "Et lundi ?"), chrome("d", "Clique", {thinking: false,
+        permission: {requestId: "p2", title: "Click", options: [{id: "allow", kind: "allow_once"}]}})], {generating: true});
+      verify(!controller.compact, "Permissions need the full chat");
+      // Closed during the reply: the line stays until the answer opens the chat.
+      controller.hide();
+      verify(controller.compact);
+      lined();
+      stream(9, [done("d")]);
+      full("The answer opens the chat again");
+      controller.hide();
+      closed("And once closed, nothing stays above the clock");
+      tryCompare(notch, "presented", false);
+      controller.destroy();
     }
     function test_passive_correction_notch_does_not_claim_keyboard() {
       notch = create("../bar/BottomNotch.qml", window.contentItem,

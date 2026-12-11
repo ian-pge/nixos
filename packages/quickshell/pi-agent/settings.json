@@ -1,0 +1,6 @@
+{
+  "defaultProvider": "llama-cpp",
+  "defaultModel": "qwen4",
+  "defaultThinkingLevel": "off",
+  "quietStartup": true
+}

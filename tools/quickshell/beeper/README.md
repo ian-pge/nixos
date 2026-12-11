@@ -48,7 +48,7 @@ le résumé de reconnexion, sans conversation, n’en porte pas.
 
 La conversation Gemini et la correction orthographique (Alt+Tab Gemini,
 Ctrl+Alt+Tab Qwen local, extension Chrome) vivent dans `quickshell-assistant`
-([README](../assistant/README.md)) : ce backend ne contacte jamais Ollama.
+([README](../assistant/README.md)) : ce backend ne contacte jamais le modèle local.
 
 Une ligne JSON par requête : `{"id":1,"method":"chats","params":{}}`.
 Réponse : `{"id":1,"result":...}` ou `{"id":1,"error":{"code":"...","message":"..."}}`.

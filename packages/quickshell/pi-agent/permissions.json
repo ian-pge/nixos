@@ -1,0 +1,45 @@
+{
+  "permissions": {
+    "allow": [
+      "command(*)",
+      "write_file(*)"
+    ],
+    "ask": [
+      "command(rm)",
+      "command(rmdir)",
+      "command(shred)",
+      "command(dd)",
+      "command(mkfs)",
+      "command(wipefs)",
+      "command(sudo)",
+      "command(doas)",
+      "command(pkexec)",
+      "command(su)",
+      "command(chmod)",
+      "command(chown)",
+      "command(kill)",
+      "command(pkill)",
+      "command(killall)",
+      "command(reboot)",
+      "command(shutdown)",
+      "command(poweroff)",
+      "command(systemctl)",
+      "command(nixos-rebuild)",
+      "command(nh)",
+      "command(nix-collect-garbage)",
+      "command(nix store delete)",
+      "command(home-manager)",
+      "command(git push)",
+      "command(git reset)",
+      "command(git clean)",
+      "command(git checkout)",
+      "command(git restore)",
+      "command(git rebase)",
+      "command(git stash)",
+      "command(xargs)",
+      "command(eval)",
+      "command(bash -c)",
+      "command(sh -c)"
+    ]
+  }
+}

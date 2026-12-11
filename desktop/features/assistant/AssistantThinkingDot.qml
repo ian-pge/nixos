@@ -1,8 +1,8 @@
 import QtQuick
 import QtQuick.Controls
 
-// Mode indicator beside the composer: green for fast Hydrogen, red for deep
-// Neon. A click toggles between the two modes, like Ctrl+Tab.
+// Mode indicator beside the composer: green for the fast mode, red for the
+// deep one. A click toggles between the two, like Ctrl+L.
 AbstractButton {
   id: root
   objectName: "assistantThinkingDot"
@@ -11,9 +11,9 @@ AbstractButton {
   implicitWidth: 22; implicitHeight: 22
   focusPolicy: Qt.NoFocus
   hoverEnabled: true
-  Accessible.name: "Mode: " + level + " · Ctrl+Tab to switch"
+  Accessible.name: "Mode: " + level + " · Ctrl+L to switch"
   ToolTip.visible: hovered; ToolTip.delay: 600
-  ToolTip.text: "Mode: " + level + " (Ctrl+Tab)"
+  ToolTip.text: "Mode: " + level + " (Ctrl+L)"
   background: null
   contentItem: Item {
     Rectangle {

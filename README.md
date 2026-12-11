@@ -85,27 +85,30 @@ to Voxtype's recipe.
 
 ## Local language models
 
-`system/ollama.nix` enables Ollama with CUDA for the NVIDIA GPU and the signed
-`cache.nixos-cuda.org` binary cache for CUDA packages. Its API listens
-on `127.0.0.1:11434`, and Ollama's cloud features are disabled. Models and server
-state in `/var/lib/ollama` survive reboots through impermanence. The model loader
-downloads `huihui_ai/qwen3.5-abliterated:9b` after the service starts, without loading it into
-GPU memory until it is used.
+`system/llama-cpp.nix` runs `llama-server` (llama.cpp built with CUDA, from the
+signed `cache.nixos-cuda.org` binary cache) with Qwen4-35B-A3B. Its
+OpenAI-compatible API listens on `127.0.0.1:8012` (model alias `qwen4`).
+SC117's abliterated `UD-Q8_K_XL` GGUF (Unsloth's, with 78 middle-layer tensors
+abliterated; two shards, about 62 GB) is a pinned Nix package,
+`packages/qwen4-gguf.nix`: it lives in the Nix store, so it survives reboots
+without a persisted state directory. `--fit` keeps attention on the GPU and
+moves as many expert weights to RAM as the 12 GB of VRAM require; the context
+is 32k tokens. Text only: llama.cpp does not read Qwen 4's images yet.
 
-After rebuilding the system, check the download and run the model:
+After rebuilding the system:
 
 ```bash
-systemctl status ollama.service
-journalctl -u ollama-model-loader.service -f
-ollama list
-ollama run huihui_ai/qwen3.5-abliterated:9b
+systemctl status llama-cpp.service
+journalctl -u llama-cpp.service -f
+curl -s 127.0.0.1:8012/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"messages":[{"role":"user","content":"Bonjour"}]}'
 ```
 
-`ollama ps` shows whether a loaded model uses
-the GPU; `ollama stop huihui_ai/qwen3.5-abliterated:9b` unloads it from memory.
-In the desktop, this model corrects spelling locally with Ctrl+Alt+Tab (32k
-context); Alt+Tab uses Gemini, and Cmd+I opens the Gemini chat in the bottom
-notch (see [the desktop README](desktop/README.md)).
+The server also serves a chat page at <http://127.0.0.1:8012>. In the desktop,
+the bottom notch's Qwen 4 conversation (Ctrl+Tab) drives it through pi, and it
+corrects spelling locally with Ctrl+Alt+Tab, without reasoning;
+Alt+Tab uses Gemini, and Cmd+I opens the Gemini chat in the bottom notch (see
+[the desktop README](desktop/README.md)).
 
 ## Workspace navigation
 

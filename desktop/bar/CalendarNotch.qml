@@ -77,8 +77,8 @@ Item {
   component Cell: Row {
     property string text: ""
     property string iconName: ""
-    // Design units, scaled with the rest of the bar (not fixed output pixels).
-    property int textSize: Theme.barSize(11.2)
+    // Same size and weight as the usage countdowns (UsageBlock.qml).
+    property int textSize: Theme.barSize(13)
     spacing: Theme.barSize(4)
     Icon {
       objectName: "notchIcon"
@@ -89,10 +89,11 @@ Item {
     Text {
       objectName: "notchLabel"
       text: parent.text
-      color: root.hovered ? Theme.selectedForeground : Theme.foreground
+      // Catppuccin Macchiato Text, steady under the pointer.
+      color: Theme.foreground
       font.family: "Ubuntu"
       font.pixelSize: parent.textSize
-      Behavior on color { ColorAnimation { duration: 160 } }
+      font.weight: Font.Medium
     }
   }
   Item {
@@ -138,7 +139,7 @@ Item {
         id: weatherCell
         objectName: "weatherPill"
         text: root.controller.weather.temperatureText
-        textSize: Theme.barSize(12); iconName: root.weatherIcon
+        iconName: root.weatherIcon
         x: (parent.width - width) / 2
         y: (parent.height - height) / 2
       }

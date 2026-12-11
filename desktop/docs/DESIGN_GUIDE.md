@@ -274,20 +274,34 @@ taille OutCubic de `Morph.duration`, fondus temporels `Morph.incoming/outgoing`
 qui repartent des opacités affichées, `MorphScale` indépendant sur chaque axe.
 Le panneau est mis en page à sa taille finale ; ne jamais le faire suivre les
 bords animés. Le clic gauche reste le calendrier, le clic droit et Cmd+I ouvrent
-Gemini. Le masque d'entrée suit la surface animée.
+Gemini. Le masque d'entrée suit la surface animée. La rangée date/heure/météo reste toujours à sa taille naturelle contre le bord,
+sous le chat. Pendant que Gemini pilote Chrome (`AssistantController.compact`), une ligne
+centrée de `Theme.barSize(26)` s'ajoute au-dessus, à la largeur de l'encoche,
+sans clavier ni assombrissement. Elle montre la dernière action Chrome jusqu'à la
+suivante : une icône Lucide et un accent Catppuccin par type d'action
+(`Format.browserActions` : clic, survol, navigation, saisie, lecture, capture, attente,
+script ; le chat garde une seule icône sarcelle pour toutes les étapes Chrome), le résumé de Gemini, puis son statut comme sur
+les étapes du chat (spinner pendant l'action, puis coche, croix ou tiret). Cmd+I bascule entre elle et le chat, qui se
+rouvre sur la réponse à la fin.
 
 Un `AssistantData` et un processus `quickshell-assistant` servent toute la
 session ; chaque écran n'active que sa vue. Fermer l'encoche n'interrompt pas une
-réponse. Le chat passe uniquement par Antigravity ACP (`agy acp`), lancé à la
-demande dans son dossier de session dédié (`sessions/gemini/`), avec les outils
-Google Workspace fournis par le pont MCP local `quickshell-workspace-mcp`. Pas de
-barre d'en-tête : une conversation vide affiche au centre le logo Gemini, son nom
-et le mode actif. Le bouton de reset (balai, `Ctrl+S`) réinitialise la
-conversation et sa session ACP en conservant le brouillon. Le sélecteur de mode
-est un gros point à droite du champ de saisie, raccourci d'autant (`Ctrl+Tab` ou
-clic) : vert pour **Gemini 4 Hydrogen** rapide (`low`, défaut), rouge pour
-**Gemini 4 Neon** en réflexion poussée (`xhigh`). Le basculement met à jour à la
-fois `model` et `thought_level` sur la session ACP active via
+réponse. Le chat passe par ACP : Antigravity (`agy acp`) pour Gemini, avec les outils
+Google Workspace fournis par le pont MCP local `quickshell-workspace-mcp`, et pi
+(`pi-acp`) pour Qwen 4, chacun lancé à la demande dans son dossier de session
+dédié (`sessions/gemini/`, `sessions/qwen/`). Pas de
+barre d'en-tête : une conversation vide affiche au centre le logo du modèle, son
+nom et le mode actif. Le bouton de reset (balai, `Ctrl+S`) réinitialise la
+conversation et sa session ACP en conservant le brouillon. `Ctrl+Tab` (ou `Ctrl+Shift+Tab`) passe de Gemini à **Qwen 4**
+(Sky, logo Qwen monochrome de lobe-icons), qui tourne en local avec pi via
+`pi-acp` : chaque modèle garde sa conversation et son brouillon, et le choix est
+mémorisé par le backend. Le sélecteur de mode est un gros point à droite du
+champ de saisie, raccourci d'autant (`Ctrl+L` ou clic), vert pour le mode rapide
+et rouge pour le mode approfondi. Pour Gemini : **Gemini 4 Hydrogen** (`low`,
+défaut) ou **Gemini 4 Neon** en réflexion poussée (`xhigh`). Pour Qwen, dont le
+modèle ne fait qu'activer ou couper sa réflexion : sans réflexion (`off`,
+défaut) ou avec (`high`). Le basculement met à jour `thought_level`, et aussi
+`model` pour Gemini, sur la session ACP active via
 `session/set_config_option`. Lorsqu'une action demande validation
 (`session/request_permission`), le chat est flouté en arrière-plan et une carte
 centrée affiche l'action proposée (`Entrée` accepte, `Échap` refuse, sans texte
@@ -307,7 +321,7 @@ en vol. L'historique ancré en bas suit le streaming ; un geste vers le haut lib
 l'ancre, et une page plus ancienne conserve la position de lecture.
 
 Les corrections orthographiques de la messagerie et de l'extension Chrome passent
-aussi par `quickshell-assistant` : `Ctrl+Alt+Tab` vers Qwen local (Ollama) et
+aussi par `quickshell-assistant` : `Ctrl+Alt+Tab` vers Qwen 4 local (llama.cpp) et
 `Alt+Tab` vers Gemini via un `agy acp` éphémère qui refuse tout outil. Le texte part
 seul, sans historique, et n'est appliqué qu'au brouillon, curseur et focus
 inchangés.
@@ -410,7 +424,7 @@ Les détails de protocole et de persistance appartiennent au
 La messagerie n'affiche que du texte brut et des cartes de liens ; aucun contenu
 Beeper n'est interprété comme du HTML. Gemini vit dans l'encoche du bas (voir
 [Encoche du bas et Gemini](#encoche-du-bas-et-gemini)) ; le backend Beeper ne
-contacte jamais Ollama.
+contacte jamais le modèle local.
 
 `KeyedListModel` réconcilie les snapshots par identité. Remplacer tout le modèle
 détruit les delegates, relance les décodeurs et casse les ancres de lecture.

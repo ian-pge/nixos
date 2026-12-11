@@ -13,5 +13,9 @@
     policies.ExtensionInstallBlocklist = [
       "gfbliohnnapiefjpjlpjnehglfpaknnc" # Surfingkeys
     ];
+    # WebRTC offers the Tailscale address first, and Discord voice then stalls
+    # at "DTLS Connecting". Only the default route's interface (Wi-Fi or
+    # Ethernet) is offered; Tailscale itself is unaffected.
+    policies.WebRtcIPHandling = "default_public_interface_only";
   };
 }

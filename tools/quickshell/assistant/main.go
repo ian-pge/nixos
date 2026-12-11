@@ -18,7 +18,9 @@ import (
 	"time"
 )
 
-const ollamaURL = "http://127.0.0.1:11434/api/chat"
+// llama-server (system/llama-cpp.nix) serving Qwen 4 for local spelling
+// correction, through its OpenAI-compatible API.
+const localModelURL = "http://127.0.0.1:8012/v1/chat/completions"
 
 type object = map[string]any
 type request struct {
@@ -42,7 +44,7 @@ func safeError(err error) *rpcError {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return &rpcError{"timeout", "The local model did not respond in time."}
 	}
-	return &rpcError{"unavailable", "Action unavailable. Check that Ollama is running."}
+	return &rpcError{"unavailable", "Action unavailable. Check that llama-server is running."}
 }
 
 type parameters struct {
@@ -61,12 +63,13 @@ type parameters struct {
 }
 
 type backend struct {
-	mu               sync.Mutex
-	writeMu          sync.Mutex
-	out              io.Writer
-	ctx              context.Context
-	stateDir         string
-	settingsPath     string
+	mu       sync.Mutex
+	writeMu  sync.Mutex
+	out      io.Writer
+	ctx      context.Context
+	stateDir string
+	// Each conversation's permission rules file; none means every request asks.
+	permissionPaths  map[string]string
 	readClipboard    func(ctx context.Context, args ...string) ([]byte, error)
 	state            *diskState
 	chatURL          string
@@ -149,20 +152,21 @@ func newBackend(ctx context.Context, out io.Writer, dir string) (*backend, error
 			}
 		}
 	}
-	settingsPath := ""
+	// Gemini keeps Antigravity's own rules; Qwen has a file of its own, from Nix.
+	permissionPaths := map[string]string{"qwen": os.Getenv("QUICKSHELL_ASSISTANT_QWEN_PERMISSIONS")}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		settingsPath = filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
+		permissionPaths["gemini"] = filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
 	}
 	b := &backend{
-		ctx:            ctx,
-		out:            out,
-		stateDir:       dir,
-		settingsPath:   settingsPath,
-		state:          state,
-		chatURL:        ollamaURL,
-		acpCommands:    map[string][]string{},
-		streamInterval: 16 * time.Millisecond,
-		runtimes:       map[string]*conversationRuntime{},
+		ctx:             ctx,
+		out:             out,
+		stateDir:        dir,
+		permissionPaths: permissionPaths,
+		state:           state,
+		chatURL:         localModelURL,
+		acpCommands:     map[string][]string{},
+		streamInterval:  16 * time.Millisecond,
+		runtimes:        map[string]*conversationRuntime{},
 	}
 	// Pasted images that no message kept, e.g. removed before sending.
 	b.pruneAttachmentsLocked()
@@ -269,11 +273,13 @@ func (b *backend) handle(ctx context.Context, method string, p parameters) (any,
 	if method == "decideCorrection" {
 		return b.decideCorrection(p)
 	}
-	key, err := conversationKey(p.Conversation)
+	key, err := b.conversationKey(p.Conversation)
 	if err != nil {
 		return nil, err
 	}
 	switch method {
+	case "select":
+		return b.selectConversation(key)
 	case "status":
 		b.mu.Lock()
 		defer b.mu.Unlock()

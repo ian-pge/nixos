@@ -11,7 +11,7 @@ import (
 func TestCorrectionReviewRequiresReadyExplicitAcceptance(t *testing.T) {
 	b, _ := testBackend(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		jsonResponse(w, object{"done": true, "message": object{"content": `{"text":"Les filles","explanations":[]}`}})
+		jsonResponse(w, chatCompletion(`{"text":"Les filles","explanations":[]}`))
 	}))
 	defer server.Close()
 	b.chatURL = server.URL

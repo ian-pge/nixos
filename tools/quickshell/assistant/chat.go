@@ -11,8 +11,6 @@ import (
 	"unicode"
 )
 
-// The local Ollama model used by Qwen spelling correction.
-const model = "huihui_ai/qwen3.5-abliterated:9b"
 const pageSize = 50
 
 type conversationSpec struct {
@@ -29,8 +27,20 @@ func (s conversationSpec) modelForThinking(level string) string {
 	return s.Model
 }
 
-var conversationKeys = []string{"gemini"}
+// Ctrl+Tab steps through the conversations in this order.
+var conversationKeys = []string{"gemini", "qwen"}
 var specs = map[string]conversationSpec{
+	// pi through pi-acp, on Qwen 4 served by the local llama-server. Its
+	// model comes from its own agent directory (packages/quickshell/pi-agent).
+	// Qwen's chat template only turns reasoning on or off, so pi's "off" and
+	// "high" are its only two distinct modes.
+	"qwen": {
+		Key:              "qwen",
+		Title:            "Qwen 4",
+		ThinkingConfigID: "thought_level",
+		ThinkingLevels:   []string{"off", "high"},
+		DefaultThinking:  "off",
+	},
 	"gemini": {
 		Key:   "gemini",
 		Title: "Gemini",
@@ -66,8 +76,11 @@ type chatMessage struct {
 // read, edit, search, web, browser, image, plan, agent, question, mail,
 // calendar, tasks, tool, note); Detail is the exact command
 // or arguments, shown on demand. Status is running, done, failed or stopped.
+// Action, for browser steps only, is what the tool does to the page (see
+// browserAction).
 type chatStep struct {
 	Kind    string `json:"kind"`
+	Action  string `json:"action,omitempty"`
 	Summary string `json:"summary"`
 	Detail  string `json:"detail,omitempty"`
 	Status  string `json:"status"`
@@ -155,14 +168,33 @@ func (m chatMessage) displayForRun(run *agentRun) object {
 	return item
 }
 
-func conversationKey(key string) (string, error) {
+// An empty key is the selected conversation, the one the panel shows.
+func (b *backend) conversationKey(key string) (string, error) {
 	if key == "" {
-		return conversationKeys[0], nil
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return b.state.Selected, nil
 	}
 	if _, ok := specs[key]; !ok {
 		return "", fail("invalid_params", "Unknown conversation.")
 	}
 	return key, nil
+}
+
+// selectConversation remembers the conversation the panel shows (Ctrl+Tab)
+// and returns its snapshot. Other conversations keep running in the background.
+func (b *backend) selectConversation(key string) (any, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.state.Selected != key {
+		before := b.state.Selected
+		b.state.Selected = key
+		if err := b.persistLocked(); err != nil {
+			b.state.Selected = before
+			return nil, fail("storage", "Could not save the selected model.")
+		}
+	}
+	return b.snapshotLocked(key), nil
 }
 
 func (b *backend) runtime(key string) *conversationRuntime {

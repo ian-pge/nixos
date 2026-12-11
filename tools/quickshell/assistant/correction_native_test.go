@@ -19,7 +19,7 @@ func nativeFrame(value any) []byte {
 }
 func TestNativeCorrectionFramesAndPreservesUnicode(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		jsonResponse(w, object{"done": true, "message": object{"content": `{"text":"😂 Les filles sont là."}`}})
+		jsonResponse(w, chatCompletion(`{"text":"😂 Les filles sont là."}`))
 	}))
 	defer server.Close()
 	input := append(nativeFrame(object{"action": "correct", "text": "😂 Les fille sont là."}), nativeFrame(object{"action": "delete-file"})...)

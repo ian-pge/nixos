@@ -64,10 +64,12 @@ func TestSpellingRequestIsIsolatedAndDoesNotFollowRedirects(t *testing.T) {
 		var payload object
 		json.NewDecoder(r.Body).Decode(&payload)
 		raw, _ := json.Marshal(payload)
-		if strings.Contains(string(raw), "private chat history") || len(payload["messages"].([]any)) != 2 || payload["think"] != false || payload["stream"] != false {
+		kwargs, _ := payload["chat_template_kwargs"].(map[string]any)
+		format, _ := payload["response_format"].(map[string]any)
+		if strings.Contains(string(raw), "private chat history") || len(payload["messages"].([]any)) != 2 || kwargs["enable_thinking"] != false || payload["stream"] != false || format["type"] != "json_schema" {
 			t.Error("incorrect correction request")
 		}
-		jsonResponse(w, object{"done": true, "message": object{"content": `{"text":"Les filles"}`}})
+		jsonResponse(w, chatCompletion(`{"text":"Les filles"}`))
 	}))
 	defer server.Close()
 	b.chatURL = server.URL
@@ -86,5 +88,17 @@ func TestSpellingRequestIsIsolatedAndDoesNotFollowRedirects(t *testing.T) {
 	defer redirect.Close()
 	if _, err := correctSpelling(b.ctx, redirect.URL, "Les fille"); err == nil {
 		t.Fatal("accepted a redirect")
+	}
+}
+
+func TestTruncatedCorrectionIsRejected(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reply := chatCompletion(`{"text":"Les filles"}`)
+		reply["choices"].([]object)[0]["finish_reason"] = "length"
+		jsonResponse(w, reply)
+	}))
+	defer server.Close()
+	if result, err := correctSpelling(t.Context(), server.URL, "Les fille"); err == nil || result.Text != "Les fille" {
+		t.Fatalf("a reply cut by max_tokens must keep the text intact: %+v %v", result, err)
 	}
 }

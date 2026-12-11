@@ -35,6 +35,8 @@
       spellingDir=${lib.escapeShellArg "${config.xdg.dataHome}/quickshell-spelling-extension"}
       if [ -L "$spellingDir" ]; then run ${pkgs.coreutils}/bin/rm "$spellingDir"; fi
       run ${pkgs.coreutils}/bin/mkdir -p "$spellingDir"
+      # Mirror the package exactly: files it no longer ships must go too.
+      run ${pkgs.findutils}/bin/find "$spellingDir" -mindepth 1 -delete
       run ${pkgs.coreutils}/bin/install -m 644 -t "$spellingDir" ${localPackages.quickshellSpellingExtension}/extension/*
     '';
     xdg.configFile."google-chrome/NativeMessagingHosts/com.quickshell.spelling.json" = {

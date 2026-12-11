@@ -20,12 +20,6 @@
       "/var/lib/flatpak"
       "/etc/NetworkManager/system-connections"
       {
-        directory = "/var/lib/ollama";
-        user = "ollama";
-        group = "ollama";
-        mode = "0700";
-      }
-      {
         directory = "/var/lib/colord";
         user = "colord";
         group = "colord";

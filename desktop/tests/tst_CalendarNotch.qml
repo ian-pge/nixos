@@ -44,9 +44,9 @@ ShellRoot {
       compare(time.height, root.theme.barSize(19.2)); compare(time.color, notch.accent);
       compare(label.color.toString(), "#000000"); compare(label.font.pixelSize, root.theme.barSize(14.4)); verify(label.font.bold);
       verify(notch.dateText.startsWith("me "));
-      for (const [name, size] of [["datePill", root.theme.barSize(11.2)], ["weatherPill", root.theme.barSize(12)]]) {
+      for (const [name, size] of [["datePill", root.theme.barSize(13)], ["weatherPill", root.theme.barSize(13)]]) {
         const text = findChild(findChild(notch, name), "notchLabel");
-        compare(text.font.pixelSize, size); verify(!text.font.bold);
+        compare(text.font.pixelSize, size); compare(text.font.weight, Font.Medium);
       }
     }
     function test_all_readings_fit_on_one_low_row() {
@@ -67,6 +67,7 @@ ShellRoot {
         const cell = findChild(notch, name), before = root.clicks;
         mouseMove(cell, cell.width/2, cell.height/2);
         tryCompare(notch, "hovered", true);
+        if (name !== "timePill") compare(findChild(cell, "notchLabel").color.toString(), root.theme.foreground);
         mouseClick(cell);
         compare(root.clicks, before + 1);
       }

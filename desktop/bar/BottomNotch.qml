@@ -7,10 +7,11 @@ import "../ui/Theme.js" as Theme
 import "../ui/Morph.js" as Morph
 import "../features/assistant"
 
-// The black bottom notch: date, time and weather at rest, the Qwen chat when
-// open. One surface owns the geometry and grows upward from the screen edge,
-// with the central capsule's motion: OutCubic size, crossfaded contents, and
-// MorphScale on each axis. Its concave shoulders stay joined to the edge.
+// The black bottom notch: date, time and weather always along the screen
+// edge, with the Gemini chat, or one compact line, above them. One surface owns
+// the geometry and grows upward, with the central capsule's motion: OutCubic
+// size, a fading chat, and MorphScale on each axis. Its concave shoulders stay
+// joined to the edge.
 Item {
   id: root
   objectName: "bottomNotch"
@@ -28,30 +29,41 @@ Item {
   // Space for the open notch below the top bar; set by the bar.
   property real availableWidth: 1600
   property real availableHeight: 900
-  readonly property bool active: assistant.visible && assistant.targetMonitor === monitorName && !assistant.blocked
-  readonly property bool presented: active || expansion > 0
+  // The date, time and weather row always stays at the bottom edge. Above it,
+  // the full chat (active), or in compact mode (AssistantController.compact)
+  // one line, without keyboard nor dimming: this notch is then only lined.
+  readonly property bool active: assistant.visible && !assistant.compact && assistant.targetMonitor === monitorName && !assistant.blocked
+  readonly property bool lined: !!assistant.compact && assistant.compactMonitor === monitorName
+  readonly property bool panelShown: active || lined
+  // The line's layout outlives it while it fades out, until the chat opens.
+  property bool lineLayout: lined
+  onLinedChanged: if (lined) lineLayout = true
+  readonly property bool presented: active || lined || expansion > 0
   readonly property bool wantsKeyboard: active && (!assistant.passive || panel.showingCorrection)
   readonly property bool chatFocused: panel.activeFocus
   readonly property real compactWidth: calendarContent.implicitWidth
   readonly property real compactHeight: Theme.barGroupHeight
   readonly property real openCorner: Theme.barSize(18)
   readonly property real panelWidth: Math.max(0, Math.min(960, availableWidth - 54))
+  // The line keeps the clock row's width; a longer text ends with "…".
+  readonly property real lineWidth: Math.max(0, compactWidth - 2 * openCorner)
+  readonly property real lineHeight: Theme.barSize(26)
   // Reports use their content's natural height. Long reports and the chat
-  // stop at the messenger's top edge; the bottom stays on the screen edge.
-  readonly property real maximumPanelHeight: Math.max(0, availableHeight - 10 - 50)
+  // stop at the messenger's top edge; the clock row stays on the screen edge.
+  readonly property real maximumHeight: Math.max(0, availableHeight - 10 - 50)
+  readonly property real maximumPanelHeight: Math.max(0, maximumHeight - compactHeight)
   readonly property real panelHeight: panel.showingCorrection
-    ? Math.min(maximumPanelHeight, Math.max(compactHeight, Math.ceil(panel.correctionHeight)))
+    ? Math.min(maximumPanelHeight, Math.ceil(panel.correctionHeight))
     : maximumPanelHeight
-  readonly property real targetWidth: active ? panelWidth + 2 * openCorner : compactWidth
-  readonly property real targetHeight: active ? panelHeight : compactHeight
+  readonly property real targetWidth: active ? panelWidth + 2 * openCorner
+    : compactWidth
+  readonly property real targetHeight: compactHeight + (active ? panelHeight : lined ? lineHeight : 0)
   readonly property real corner: Math.min(Theme.barSize(18), height / 2)
   // Elapsed-time progress for the fades; geometry uses its own Behavior.
   property real expansion: 0
   property real fadeProgress: 1
-  property real calendarStart: 1
   property real panelStart: 0
-  readonly property real calendarOpacity: active ? Morph.outgoing(calendarStart, fadeProgress) : Morph.incoming(calendarStart, fadeProgress)
-  readonly property real panelOpacity: active ? Morph.incoming(panelStart, fadeProgress) : Morph.outgoing(panelStart, fadeProgress)
+  readonly property real panelOpacity: panelShown ? Morph.incoming(panelStart, fadeProgress) : Morph.outgoing(panelStart, fadeProgress)
   signal calendarRequested()
   signal returnFocusRequested()
 
@@ -63,14 +75,21 @@ Item {
   Behavior on animatedHeight { NumberAnimation { duration: Morph.duration; easing.type: Easing.OutCubic } }
 
   // An interruption resumes from the opacities currently displayed.
-  onActiveChanged: {
-    const calendarNow = calendarOpacity, panelNow = panelOpacity;
+  function restartFades() {
+    const panelNow = panelOpacity;
     fades.stop();
-    calendarStart = calendarNow; panelStart = panelNow;
+    panelStart = panelNow;
     fadeProgress = 0;
     fades.start();
-    expansionAnimation.to = active ? 1 : 0;
+    expansionAnimation.to = panelShown ? 1 : 0;
     expansionAnimation.restart();
+  }
+  onPanelShownChanged: restartFades()
+  // Chat and line swap their content: the new one fades in.
+  onLineLayoutChanged: if (panelShown) { panelStart = 0; restartFades(); }
+  onActiveChanged: {
+    if (active) lineLayout = false;
+    restartFades();
     if (active) Qt.callLater(focusPanel);
     else { const hadFocus = focusGrab.active; focusGrab.active = false; if (hadFocus) Qt.callLater(() => root.returnFocusRequested()); }
   }
@@ -131,15 +150,10 @@ Item {
     attachedToBottom: true
     controller: root.calendar
     forceHovered: root.calendarOpen
-    // Lay out at the compact size and follow the surface with MorphScale.
     x: (root.width - width) / 2
-    y: (root.height - height) / 2
+    y: root.height - height
     width: root.compactWidth
     height: root.compactHeight
-    transform: MorphScale { surface: root; content: calendarContent }
-    opacity: root.calendarOpacity
-    visible: opacity > 0.001
-    enabled: !root.active
     onClicked: root.calendarRequested()
     onSecondaryClicked: root.assistant.show(root.monitorName)
   }
@@ -149,18 +163,26 @@ Item {
     width: root.width - 2 * root.corner
     height: root.height
     clip: true
+    // The chat or the compact line, above the clock row.
+    Item {
+      id: panelFrame
+      width: body.width
+      height: Math.max(0, body.height - root.compactHeight)
+    }
     AssistantPanel {
       id: panel
       objectName: "assistantPanel"
       // The final layout never follows the animated edges.
       x: (body.width - width) / 2
-      y: (body.height - height) / 2
-      width: root.panelWidth
-      height: root.panelHeight
-      transform: MorphScale { surface: body; content: panel }
+      y: (panelFrame.height - height) / 2
+      width: root.lineLayout ? root.lineWidth : root.panelWidth
+      height: root.lineLayout ? root.lineHeight : root.panelHeight
+      transform: MorphScale { surface: panelFrame; content: panel }
       opacity: root.panelOpacity
       visible: opacity > 0.001
-      enabled: root.active
+      enabled: root.panelShown
+      compact: root.lineLayout
+      onExpandRequested: root.assistant.show(root.monitorName)
       assistantData: root.assistant.assistantData
       active: root.active
       passive: root.assistant.passive

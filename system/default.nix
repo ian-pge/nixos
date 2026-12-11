@@ -28,7 +28,7 @@
     ./home_manager.nix
     ./chrome.nix
     ./nvidia.nix
-    ./ollama.nix
+    ./llama-cpp.nix
     ./performance.nix
     ./ddcutil.nix
     ./bluetooth.nix

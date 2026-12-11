@@ -231,6 +231,33 @@ func fakeACP(agent string) {
 						}
 
 						switch {
+						case strings.Contains(text, "pi confirm"):
+							// As pi-acp: the bash call titled with its command ("pi confirm
+							// <command>"), then the confirm-actions extension's question as a
+							// "pi-ui-" request.
+							command := strings.TrimSpace(text[strings.Index(text, "pi confirm")+len("pi confirm"):])
+							sendUpdate(object{"sessionUpdate": "tool_call", "toolCallId": "pi-bash-1", "title": command, "kind": "execute", "status": "pending"})
+							sendUpdate(object{"sessionUpdate": "tool_call_update", "toolCallId": "pi-bash-1", "status": "in_progress"})
+							respCh := make(chan object, 1)
+							permMu.Lock()
+							permResponses["0"] = respCh
+							permMu.Unlock()
+							emit(object{"jsonrpc": "2.0", "id": 0, "method": "session/request_permission", "params": object{
+								"sessionId": sessionID,
+								"toolCall": object{"toolCallId": "pi-ui-1", "title": "bash", "kind": "other", "status": "pending",
+									"rawInput": object{"method": "confirm", "title": "bash", "message": command}},
+								"options": []object{{"optionId": "yes", "name": "Yes", "kind": "allow_once"}, {"optionId": "no", "name": "No", "kind": "reject_once"}},
+							}})
+							permResp := <-respCh
+							outcome, _ := permResp["outcome"].(map[string]any)
+							if outcome["optionId"] == "yes" {
+								sendUpdate(object{"sessionUpdate": "tool_call_update", "toolCallId": "pi-bash-1", "status": "completed"})
+								sendText("p1", "Fait.")
+							} else {
+								sendUpdate(object{"sessionUpdate": "tool_call_update", "toolCallId": "pi-bash-1", "status": "failed"})
+								sendText("p1", "Refusé.")
+							}
+							emit(object{"jsonrpc": "2.0", "id": reqID, "result": object{"stopReason": "end_turn"}})
 						case strings.Contains(text, "mcp_allow"):
 							sendUpdate(object{
 								"sessionUpdate": "tool_call",
@@ -384,8 +411,10 @@ func testBackend(t *testing.T) (*backend, string) {
 	exe, _ := os.Executable()
 	b.acpCommands = map[string][]string{
 		"gemini": {exe, "--fake-acp", "gemini"},
+		"qwen":   {exe, "--fake-acp", "qwen"},
 	}
-	b.settingsPath = filepath.Join(t.TempDir(), "settings.json")
+	dir := t.TempDir()
+	b.permissionPaths = map[string]string{"gemini": filepath.Join(dir, "settings.json"), "qwen": filepath.Join(dir, "qwen-permissions.json")}
 	b.streamInterval = 0
 	b.chatURL = "http://127.0.0.1:1"
 	return b, logFile
@@ -414,6 +443,11 @@ func readACPLog(t *testing.T, path string) []acpLogRecord {
 		records = append(records, acpLogRecord{Agent: parts[0], Kind: parts[1], Payload: payload})
 	}
 	return records
+}
+
+// chatCompletion is llama-server's complete OpenAI-style reply.
+func chatCompletion(content string) object {
+	return object{"choices": []object{{"message": object{"role": "assistant", "content": content}, "finish_reason": "stop"}}}
 }
 
 func jsonResponse(w http.ResponseWriter, v any) {
@@ -463,6 +497,122 @@ func TestGeminiInitializesAppliesConfigAndPersistsSession(t *testing.T) {
 	}
 	if sawModel != "gemini-4-hydrogen" || sawThoughtLevel != "low" || sawMode != "accept-edits" || b.state.Conversations["gemini"].SessionID == "" {
 		t.Fatalf("bad gemini init: model=%q thought_level=%q mode=%q session=%q", sawModel, sawThoughtLevel, sawMode, b.state.Conversations["gemini"].SessionID)
+	}
+}
+
+func TestQwenFollowsItsOwnPermissionRules(t *testing.T) {
+	b, logFile := testBackend(t)
+	raw, _ := json.Marshal(object{"permissions": object{"allow": []string{"command(*)"}, "ask": []string{"command(rm)"}}})
+	_ = os.WriteFile(b.permissionPaths["qwen"], raw, 0600)
+	// Gemini's rules never apply to Qwen.
+	raw, _ = json.Marshal(object{"permissions": object{"allow": []string{"command(rm)"}}})
+	_ = os.WriteFile(b.permissionPaths["gemini"], raw, 0600)
+
+	// An allowed command runs without a card.
+	if _, err := b.send("qwen", "pi confirm ls -a", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitChat(t, b, "qwen", func(rows []chatMessage, running bool) bool {
+		return !running && len(rows) == 2 && rows[1].State == "complete"
+	})
+	reply := b.state.Conversations["qwen"].Messages[1]
+	// One step for the command, kept a terminal after updates without a kind.
+	if want := []chatStep{{Kind: "terminal", Summary: "ls -a", Status: "done"}}; reply.Content != "Fait." || !slices.Equal(reply.Steps, want) {
+		t.Fatalf("unexpected pi reply: %q %+v", reply.Content, reply.Steps)
+	}
+
+	// A risky one, even chained after an allowed one, shows its card.
+	if _, err := b.send("qwen", "pi confirm cd /tmp && rm -rf x", nil); err != nil {
+		t.Fatal(err)
+	}
+	var perm object
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && perm == nil; time.Sleep(10 * time.Millisecond) {
+		res, err := b.handle(b.ctx, "status", parameters{Conversation: "qwen"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		items := res.(object)["items"].([]object)
+		perm, _ = items[len(items)-1]["permission"].(object)
+	}
+	if perm == nil || perm["title"] != "Lancer cette commande ?" || perm["detail"] != "cd /tmp && rm -rf x" || perm["subtitle"] != "pi" {
+		t.Fatalf("a risky command must show its card: %+v", perm)
+	}
+	if _, err := b.handle(b.ctx, "respondPermission", parameters{Conversation: "qwen", RequestID: perm["requestId"].(string), OptionID: "no"}); err != nil {
+		t.Fatal(err)
+	}
+	waitChat(t, b, "qwen", func(rows []chatMessage, running bool) bool {
+		return !running && len(rows) == 4 && rows[3].State == "complete"
+	})
+	if got := b.state.Conversations["qwen"].Messages[3].Content; got != "Refusé." {
+		t.Fatalf("a refused command must be blocked, got %q", got)
+	}
+	for _, rec := range readACPLog(t, logFile) {
+		if rec.Kind == "start" && rec.Agent == "gemini" {
+			t.Fatal("a Qwen message must not start Antigravity")
+		}
+	}
+}
+
+func TestPiConfirmationsFollowTheRules(t *testing.T) {
+	b, _ := testBackend(t)
+	raw, _ := json.Marshal(object{"permissions": object{"allow": []string{"command(*)", "write_file(/home/ian/notes)"}, "deny": []string{"command(dd)"}}})
+	_ = os.WriteFile(b.permissionPaths["qwen"], raw, 0600)
+	confirm := func(tool, message string) acpToolUpdate {
+		return acpToolUpdate{ToolCallID: "pi-ui-1", Kind: "other", RawInput: object{"method": "confirm", "title": tool, "message": message}}
+	}
+	for _, tc := range []struct {
+		u    acpToolUpdate
+		want string
+	}{
+		{confirm("bash", "ls -a"), "allow"},
+		{confirm("bash", "dd if=/dev/zero of=/dev/sda"), "deny"},
+		{confirm("write", "/home/ian/notes/a.md"), "allow"},
+		{confirm("edit", "/home/ian/.bashrc"), "ask"},
+		{confirm("Autre chose ?", "ls"), "ask"},
+	} {
+		if got := b.evaluatePermission("qwen", piRuleTarget(tc.u)); got != tc.want {
+			t.Errorf("%v = %s, want %s", tc.u.RawInput, got, tc.want)
+		}
+	}
+	if title, _, _ := permissionPresentation(confirm("edit", "/home/ian/.bashrc")); title != "Modifier ce fichier ?" {
+		t.Fatalf("edit question = %q", title)
+	}
+}
+
+func TestSelectedConversationPersists(t *testing.T) {
+	b, _ := testBackend(t)
+	res, err := b.handle(b.ctx, "status", parameters{})
+	if err != nil || res.(object)["conversation"] != "gemini" {
+		t.Fatalf("Gemini is selected by default: %+v %v", res, err)
+	}
+	if res, err = b.handle(b.ctx, "select", parameters{Conversation: "qwen"}); err != nil || res.(object)["conversation"] != "qwen" {
+		t.Fatalf("select must return the conversation's snapshot: %+v %v", res, err)
+	}
+	reloaded, err := loadState(b.stateDir)
+	if err != nil || reloaded.Selected != "qwen" {
+		t.Fatalf("the selection must survive a restart: %+v %v", reloaded, err)
+	}
+	if _, err := b.handle(b.ctx, "select", parameters{Conversation: "claude"}); err == nil {
+		t.Fatal("an unknown conversation cannot be selected")
+	}
+}
+
+func TestPiToolSummaries(t *testing.T) {
+	cases := map[string]string{"read": "Lit hostname", "write": "Écrit hostname", "edit": "Modifie hostname", "ls": "Liste hostname", "bash": ""}
+	for title, want := range cases {
+		if got := piToolSummary(title, object{"path": "/etc/hostname"}); got != want {
+			t.Errorf("piToolSummary(%q) = %q, want %q", title, got, want)
+		}
+	}
+	if got := piToolSummary("grep", object{"pattern": "TODO"}); got != "Cherche « TODO »" {
+		t.Errorf("grep summary = %q", got)
+	}
+	// pi-acp sends the path once; the completion update carries none.
+	run := &agentRun{}
+	updateACPTool(run, acpToolUpdate{ToolCallID: "r", Title: "read", Kind: "read", Status: "pending", RawInput: object{"path": "/etc/hostname"}})
+	updateACPTool(run, acpToolUpdate{ToolCallID: "r", Status: "completed"})
+	if want := (chatStep{Kind: "read", Summary: "Lit hostname", Detail: "/etc/hostname", Status: "done"}); run.steps[0] != want {
+		t.Errorf("the read step lost its file: %+v", run.steps[0])
 	}
 }
 
@@ -713,7 +863,7 @@ func TestStatePrunesUnknownConversationsAndSelectsGemini(t *testing.T) {
 	if b.state.Selected != "gemini" {
 		t.Fatalf("selection did not fall back to gemini: %q", b.state.Selected)
 	}
-	if len(b.state.Conversations) != 1 || b.state.Conversations["gemini"] == nil {
+	if len(b.state.Conversations) != 2 || b.state.Conversations["gemini"] == nil || b.state.Conversations["qwen"] == nil {
 		t.Fatalf("unknown conversations were not pruned: %+v", b.state.Conversations)
 	}
 	if b.state.Conversations["gemini"].Messages[0].State != "interrupted" {
@@ -1018,7 +1168,7 @@ func TestPermissionRulesHonorPrecedenceAndAutoApproveMCP(t *testing.T) {
 		},
 	}
 	raw, _ := json.Marshal(settings)
-	if err := os.WriteFile(b.settingsPath, raw, 0600); err != nil {
+	if err := os.WriteFile(b.permissionPaths["gemini"], raw, 0600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1074,7 +1224,7 @@ func TestPermissionRulesHonorPrecedenceAndAutoApproveMCP(t *testing.T) {
 		},
 	}
 	for _, tc := range cases {
-		if got := b.evaluatePermission(tc.u); got != tc.want {
+		if got := b.evaluatePermission("gemini", tc.u); got != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
 		}
 	}
@@ -1201,7 +1351,7 @@ func TestCommandPermissionRules(t *testing.T) {
 	b, _ := testBackend(t)
 	write := func(allow ...string) {
 		raw, _ := json.Marshal(object{"permissions": object{"allow": allow}})
-		if err := os.WriteFile(b.settingsPath, raw, 0600); err != nil {
+		if err := os.WriteFile(b.permissionPaths["gemini"], raw, 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1209,16 +1359,38 @@ func TestCommandPermissionRules(t *testing.T) {
 		return acpToolUpdate{Name: "run_command", Kind: "execute", RawInput: object{"CommandLine": cmd, "BypassSandbox": true}}
 	}
 	write("command(*)")
-	if got := b.evaluatePermission(run("nix shell nixpkgs#dig -c dig github.com")); got != "allow" {
+	if got := b.evaluatePermission("gemini", run("nix shell nixpkgs#dig -c dig github.com")); got != "allow" {
 		t.Fatalf("command(*) should allow every command, got %s", got)
 	}
-	if got := b.evaluatePermission(acpToolUpdate{Name: "call_mcp_tool", RawInput: object{"ServerName": "google-gmail", "ToolName": "send_message"}}); got != "ask" {
+	if got := b.evaluatePermission("gemini", acpToolUpdate{Name: "call_mcp_tool", RawInput: object{"ServerName": "google-gmail", "ToolName": "send_message"}}); got != "ask" {
 		t.Fatalf("command(*) must not allow MCP tools, got %s", got)
 	}
 	write("command(git)")
-	for cmd, want := range map[string]string{"git status": "allow", "git": "allow", "gitk": "ask", "rm -rf /tmp/x": "ask"} {
-		if got := b.evaluatePermission(run(cmd)); got != want {
+	for cmd, want := range map[string]string{
+		"git status": "allow", "git": "allow", "gitk": "ask", "rm -rf /tmp/x": "ask",
+		"git status && git diff": "allow", "git status && rm -rf ~": "ask", "git log | rm x": "ask",
+	} {
+		if got := b.evaluatePermission("gemini", run(cmd)); got != want {
 			t.Errorf("command(git) on %q = %s, want %s", cmd, got, want)
+		}
+	}
+	// Every command of a line counts, wherever it hides.
+	raw, _ := json.Marshal(object{"permissions": object{"allow": []string{"command(*)"}, "ask": []string{"command(rm)", "command(git push)"}}})
+	if err := os.WriteFile(b.permissionPaths["gemini"], raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for cmd, want := range map[string]string{
+		"ls -la":                           "allow",
+		"git push origin main":             "ask",
+		"git pushy":                        "allow",
+		"cd /tmp; rm -rf x":                "ask",
+		"echo $(rm x)":                     "ask",
+		"for f in *; do FOO=1 rm $f; done": "ask",
+		"if true\nthen rm x\nfi":           "ask",
+		"rmdir x":                          "allow",
+	} {
+		if got := b.evaluatePermission("gemini", run(cmd)); got != want {
+			t.Errorf("%q = %s, want %s", cmd, got, want)
 		}
 	}
 }
@@ -1226,7 +1398,7 @@ func TestCommandPermissionRules(t *testing.T) {
 func TestFileReadAndWritePermissionRules(t *testing.T) {
 	b, _ := testBackend(t)
 	raw, _ := json.Marshal(object{"permissions": object{"allow": []string{"read_file(*)", "write_file(*)"}}})
-	if err := os.WriteFile(b.settingsPath, raw, 0600); err != nil {
+	if err := os.WriteFile(b.permissionPaths["gemini"], raw, 0600); err != nil {
 		t.Fatal(err)
 	}
 	for _, u := range []acpToolUpdate{
@@ -1235,20 +1407,20 @@ func TestFileReadAndWritePermissionRules(t *testing.T) {
 		{Name: "write_to_file", RawInput: object{"TargetFile": "/home/ian/Pictures/smiley.png"}},
 		{Name: "replace_file_content", RawInput: object{"TargetFile": "/home/ian/notes.md"}},
 	} {
-		if got := b.evaluatePermission(u); got != "allow" {
+		if got := b.evaluatePermission("gemini", u); got != "allow" {
 			t.Errorf("%s should be allowed, got %s", u.Name, got)
 		}
 	}
-	if got := b.evaluatePermission(acpToolUpdate{Name: "call_mcp_tool", RawInput: object{"ServerName": "google-gmail", "ToolName": "send_message"}}); got != "ask" {
+	if got := b.evaluatePermission("gemini", acpToolUpdate{Name: "call_mcp_tool", RawInput: object{"ServerName": "google-gmail", "ToolName": "send_message"}}); got != "ask" {
 		t.Fatalf("file rules must not allow sending mail, got %s", got)
 	}
 
 	raw, _ = json.Marshal(object{"permissions": object{"allow": []string{"write_file(/home/ian/Pictures)"}}})
-	_ = os.WriteFile(b.settingsPath, raw, 0600)
-	if got := b.evaluatePermission(acpToolUpdate{Name: "write_to_file", RawInput: object{"TargetFile": "/home/ian/Pictures/a.png"}}); got != "allow" {
+	_ = os.WriteFile(b.permissionPaths["gemini"], raw, 0600)
+	if got := b.evaluatePermission("gemini", acpToolUpdate{Name: "write_to_file", RawInput: object{"TargetFile": "/home/ian/Pictures/a.png"}}); got != "allow" {
 		t.Fatalf("write inside the allowed folder, got %s", got)
 	}
-	if got := b.evaluatePermission(acpToolUpdate{Name: "write_to_file", RawInput: object{"TargetFile": "/home/ian/.bashrc"}}); got != "ask" {
+	if got := b.evaluatePermission("gemini", acpToolUpdate{Name: "write_to_file", RawInput: object{"TargetFile": "/home/ian/.bashrc"}}); got != "ask" {
 		t.Fatalf("write outside the allowed folder must ask, got %s", got)
 	}
 }
@@ -1257,7 +1429,7 @@ func TestURLPermissionRules(t *testing.T) {
 	b, _ := testBackend(t)
 	write := func(allow ...string) {
 		raw, _ := json.Marshal(object{"permissions": object{"allow": allow}})
-		if err := os.WriteFile(b.settingsPath, raw, 0600); err != nil {
+		if err := os.WriteFile(b.permissionPaths["gemini"], raw, 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1265,10 +1437,10 @@ func TestURLPermissionRules(t *testing.T) {
 		return acpToolUpdate{Name: "read_url_content", RawInput: object{"Url": u}}
 	}
 	write("read_url(*)", "download_url(*)")
-	if got := b.evaluatePermission(read("https://nixos.org/manual")); got != "allow" {
+	if got := b.evaluatePermission("gemini", read("https://nixos.org/manual")); got != "allow" {
 		t.Fatalf("read_url(*) should allow reading pages, got %s", got)
 	}
-	if got := b.evaluatePermission(acpToolUpdate{Name: "webview_browser", RawInput: object{"Url": "https://bank.example"}}); got != "ask" {
+	if got := b.evaluatePermission("gemini", acpToolUpdate{Name: "webview_browser", RawInput: object{"Url": "https://bank.example"}}); got != "ask" {
 		t.Fatalf("read_url(*) must not allow driving the browser, got %s", got)
 	}
 	write("read_url(wikipedia.org)")
@@ -1278,7 +1450,7 @@ func TestURLPermissionRules(t *testing.T) {
 		"https://notwikipedia.org/":           "ask",
 		"https://wikipedia.org.evil.example/": "ask",
 	} {
-		if got := b.evaluatePermission(read(u)); got != want {
+		if got := b.evaluatePermission("gemini", read(u)); got != want {
 			t.Errorf("read_url(wikipedia.org) on %s = %s, want %s", u, got, want)
 		}
 	}
@@ -1353,13 +1525,29 @@ func TestToolKindsCoverAntigravityTools(t *testing.T) {
 			t.Errorf("toolKind(%q) = %q, want %q", name, got, want)
 		}
 	}
+	actions := map[string]string{
+		"click": "click", "hover": "hover", "navigate_page": "navigate", "fill_form": "type",
+		"take_snapshot": "read", "take_screenshot": "look", "wait_for": "wait",
+		"evaluate_script": "script", "lighthouse_audit": "",
+	}
+	for name, want := range actions {
+		if got := browserAction(name); got != want {
+			t.Errorf("browserAction(%q) = %q, want %q", name, got, want)
+		}
+	}
+	run := &agentRun{}
+	updateACPTool(run, acpToolUpdate{ToolCallID: "c", Name: "mcp_chrome_click", Status: "pending", RawInput: object{"uid": "1_4", "toolSummary": "Clic sur Répondre"}})
+	updateACPTool(run, acpToolUpdate{ToolCallID: "r", Name: "run_command", Status: "pending", RawInput: object{"CommandLine": "ls"}})
+	if run.steps[0].Action != "click" || run.steps[0].Summary != "Clic sur Répondre" || run.steps[1].Action != "" {
+		t.Fatalf("only browser steps carry their action: %+v", run.steps)
+	}
 	if got := toolKind("call_mcp_tool", "google-tasks", ""); got != "tasks" {
 		t.Errorf("lazy Google Tasks call = %q", got)
 	}
 	b, _ := testBackend(t)
 	raw, _ := json.Marshal(object{"permissions": object{"allow": []string{"write_file(*)"}}})
-	_ = os.WriteFile(b.settingsPath, raw, 0600)
-	if got := b.evaluatePermission(acpToolUpdate{Name: "write_file", RawInput: object{"TargetFile": "/tmp/a"}}); got != "allow" {
+	_ = os.WriteFile(b.permissionPaths["gemini"], raw, 0600)
+	if got := b.evaluatePermission("gemini", acpToolUpdate{Name: "write_file", RawInput: object{"TargetFile": "/tmp/a"}}); got != "allow" {
 		t.Fatalf("write_file(*) must cover the write_file tool, got %s", got)
 	}
 }

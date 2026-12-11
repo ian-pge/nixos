@@ -11,6 +11,8 @@
     vimNavigationDir=${lib.escapeShellArg "${config.xdg.dataHome}/vim-navigation-extension"}
     if [ -L "$vimNavigationDir" ]; then run ${pkgs.coreutils}/bin/rm "$vimNavigationDir"; fi
     run ${pkgs.coreutils}/bin/mkdir -p "$vimNavigationDir"
+    # Mirror the package exactly: files it no longer ships must go too.
+    run ${pkgs.findutils}/bin/find "$vimNavigationDir" -mindepth 1 -delete
     run ${pkgs.coreutils}/bin/install -m 644 -t "$vimNavigationDir" ${localPackages.vimNavigationExtension}/*
   '';
 }

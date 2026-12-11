@@ -1,7 +1,7 @@
 import QtQuick
 import "../../features/assistant"
 
-// In-memory transport for the real assistant model. Never starts Ollama.
+// In-memory transport for the real assistant model. Never contacts the local model.
 AssistantData {
   enabled: false
   property var requests: []

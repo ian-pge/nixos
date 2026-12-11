@@ -12,7 +12,7 @@ import (
 func TestCorrectionProvidersReportsAndToolIsolation(t *testing.T) {
 	b, log := testBackend(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		jsonResponse(w, object{"done": true, "message": object{"content": `{"text":"Les filles","explanations":[{"from":"fille","to":"filles","reason":"Avec les, le nom est au pluriel."},{"from":"other","to":"word","reason":"must not appear"}]}`}})
+		jsonResponse(w, chatCompletion(`{"text":"Les filles","explanations":[{"from":"fille","to":"filles","reason":"Avec les, le nom est au pluriel."},{"from":"other","to":"word","reason":"must not appear"}]}`))
 	}))
 	defer server.Close()
 	b.chatURL = server.URL
@@ -68,7 +68,7 @@ func TestCorrectionSocketUsesPanelAndRejectsUnknownProviders(t *testing.T) {
 	defer os.RemoveAll(runtime)
 	t.Setenv("XDG_RUNTIME_DIR", runtime)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		jsonResponse(w, object{"done": true, "message": object{"content": `{"text":"Les filles","explanations":[]}`}})
+		jsonResponse(w, chatCompletion(`{"text":"Les filles","explanations":[]}`))
 	}))
 	defer server.Close()
 	b.chatURL = server.URL
