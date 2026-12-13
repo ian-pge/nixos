@@ -29,11 +29,11 @@ use gpui::{
 use typst::syntax::{FileId, Span};
 
 use super::caret::Mode;
-use super::{Overlay, Prompt, Viewer};
+use super::{INPUT_LINES, Overlay, Prompt, Viewer};
 use crate::anchor::{self, Moved};
 use crate::document::{Files, Rect, union};
 use crate::layout::Layout;
-use crate::notes::{self, Author, Kind, Note, Status};
+use crate::notes::{self, Author, Kind, Note};
 use crate::text::PageText;
 use crate::{sketch, theme, watch};
 
@@ -98,6 +98,13 @@ impl NotePlace {
     }
 }
 
+/// The comments beside the line of the cursor, opened with shift-enter: one
+/// of them is chosen with j and k.
+pub(super) struct Chooser {
+    notes: Vec<u32>,
+    index: usize,
+}
+
 /// A comment's mark in the right margin, in points of its page.
 pub(super) struct NoteMark {
     pub id: u32,
@@ -151,6 +158,22 @@ impl Viewer {
                     && let Some(id) = renumbered(&self.notes, &notes, *note)
                 {
                     *note = id;
+                }
+                if let Some(chooser) = &mut self.chooser {
+                    let chosen = chooser.notes.get(chooser.index).copied();
+                    chooser.notes = chooser
+                        .notes
+                        .iter()
+                        .filter_map(|id| renumbered(&self.notes, &notes, *id))
+                        .collect();
+                    chooser.index = chosen
+                        .and_then(|id| renumbered(&self.notes, &notes, id))
+                        .and_then(|id| chooser.notes.iter().position(|other| *other == id))
+                        .unwrap_or(0)
+                        .min(chooser.notes.len().saturating_sub(1));
+                    if chooser.notes.is_empty() {
+                        self.chooser = None;
+                    }
                 }
                 self.notes = notes;
                 self.verify_notes(cx);
@@ -316,7 +339,6 @@ impl Viewer {
             id: 0,
             document: self.store.document.clone(),
             kind,
-            status: Status::Open,
             author: Author::User,
             color: String::new(),
             created: notes::now(),
@@ -342,44 +364,19 @@ impl Viewer {
         Some(note)
     }
 
-    /// Enter on a selection highlights it; `comment` also asks for a
-    /// comment.
-    pub(super) fn highlight_selection(
-        &mut self,
-        comment: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some((page, range)) = self.selection() else {
-            return;
-        };
-        self.highlight_chars(page, range, comment, window, cx);
-    }
-
-    /// c on the line cursor: comments the selected lines, or the line, or
-    /// with `paragraph` the whole paragraph.
-    pub(super) fn comment_cursor(
-        &mut self,
-        paragraph: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let chosen = match self.selection() {
-            Some(selection) if !paragraph => Some(selection),
-            _ => self.cursor_chars(paragraph),
-        };
-        if let Some((page, range)) = chosen {
-            self.highlight_chars(page, range, true, window, cx);
+    /// Enter: comments the selected lines, or else the line of the cursor,
+    /// whatever comments are there already.
+    pub(super) fn comment_cursor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((page, range)) = self.selection().or_else(|| self.cursor_chars()) {
+            self.comment_chars(page, range, window, cx);
         }
     }
 
-    /// Highlights characters of a page, and with `comment` asks for a
-    /// comment on them.
-    fn highlight_chars(
+    /// Makes a note of characters of a page and asks for its comment.
+    fn comment_chars(
         &mut self,
         page: usize,
         range: std::ops::Range<usize>,
-        comment: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -414,11 +411,7 @@ impl Viewer {
         };
         self.mode = Mode::Normal;
         self.selected_note = Some(id);
-        if comment {
-            self.open_comment(id, true, window, cx);
-        } else {
-            self.show_info(format!("note {id} enregistrée"), cx);
-        }
+        self.open_comment(id, true, window, cx);
     }
 
     pub(super) fn open_comment(
@@ -443,10 +436,145 @@ impl Viewer {
         );
     }
 
-    pub(super) fn edit_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(id) = self.selected_note {
+    /// shift-enter: the comments beside the line of the cursor, or the
+    /// lines selected, to change one. A single one opens at once; of
+    /// several, one is chosen with j and k, then Enter.
+    pub(super) fn choose_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let here = self.notes_at_cursor();
+        let notes: Vec<u32> = self
+            .notes_in_order()
+            .into_iter()
+            .map(|note| note.id)
+            .filter(|id| here.contains(id))
+            .collect();
+        match notes.as_slice() {
+            [] => {}
+            [id] => {
+                let id = *id;
+                self.selected_note = Some(id);
+                self.open_comment(id, false, window, cx);
+            }
+            _ => {
+                let index = self
+                    .selected_note
+                    .and_then(|id| notes.iter().position(|other| *other == id))
+                    .unwrap_or(0);
+                self.selected_note = Some(notes[index]);
+                self.chooser = Some(Chooser { notes, index });
+                cx.notify();
+            }
+        }
+    }
+
+    /// j and k among the comments opened.
+    pub(super) fn step_chosen(&mut self, down: bool, cx: &mut Context<Self>) {
+        let Some(chooser) = &mut self.chooser else {
+            return;
+        };
+        chooser.index = if down {
+            (chooser.index + 1).min(chooser.notes.len() - 1)
+        } else {
+            chooser.index.saturating_sub(1)
+        };
+        self.selected_note = Some(chooser.notes[chooser.index]);
+        cx.notify();
+    }
+
+    /// Enter among the comments opened: the one chosen opens in the field
+    /// at the bottom, to change it.
+    pub(super) fn edit_chosen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(chooser) = self.chooser.take() else {
+            return;
+        };
+        if let Some(&id) = chooser.notes.get(chooser.index) {
+            self.selected_note = Some(id);
             self.open_comment(id, false, window, cx);
         }
+    }
+
+    /// x among the comments opened: deletes the one chosen.
+    pub(super) fn delete_chosen(&mut self, cx: &mut Context<Self>) {
+        let Some(chooser) = &mut self.chooser else {
+            return;
+        };
+        let id = chooser.notes.remove(chooser.index);
+        chooser.index = chooser.index.min(chooser.notes.len().saturating_sub(1));
+        let next = chooser.notes.get(chooser.index).copied();
+        if next.is_none() {
+            self.chooser = None;
+        }
+        self.remove_note(id, cx);
+        self.selected_note = next;
+        self.show_info(format!("note {id} supprimée"), cx);
+    }
+
+    /// The comments opened with shift-enter, at the bottom of the window as
+    /// the field they open in, their text `text` pixels high: each its dot,
+    /// its number and its comment on one line, the one chosen lit.
+    pub(super) fn render_chooser(&self, text: f32) -> Option<AnyElement> {
+        let chooser = self.chooser.as_ref()?;
+        let rows = chooser.notes.iter().enumerate().filter_map(|(index, id)| {
+            let note = self.notes.iter().find(|note| note.id == *id)?;
+            let color = note_color(note);
+            let comment = match note.kind {
+                Kind::Drawing if note.comment.is_empty() => "✎".to_string(),
+                _ => note.comment.clone(),
+            };
+            Some(
+                div()
+                    .h(px(text * INPUT_LINES))
+                    .px(px(text * 0.85))
+                    .flex()
+                    .items_center()
+                    .gap(px(text * 0.5))
+                    .when(index == chooser.index, |row| row.bg(color.opacity(0.15)))
+                    .child(
+                        div()
+                            .flex_none()
+                            .size(px(text * 0.6))
+                            .rounded_full()
+                            .bg(color),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_color(theme::subtext0())
+                            .child(id.to_string()),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .child(comment),
+                    ),
+            )
+        });
+        Some(
+            div()
+                .flex_none()
+                .w_full()
+                .flex()
+                .flex_col()
+                .text_size(px(text))
+                .line_height(px(text * 1.4))
+                .bg(theme::base())
+                .border_t_1()
+                .border_color(theme::surface0())
+                .text_color(theme::text())
+                .children(rows)
+                .into_any_element(),
+        )
+    }
+
+    /// How tall the comments opened are, in pixels, their text `text`
+    /// pixels high.
+    pub(super) fn chooser_height(&self, text: f32) -> f32 {
+        self.chooser.as_ref().map_or(0.0, |chooser| {
+            chooser.notes.len() as f32 * text * INPUT_LINES + 1.0
+        })
     }
 
     pub(super) fn save_comment(&mut self, id: u32, text: &str, cx: &mut Context<Self>) {
@@ -484,31 +612,6 @@ impl Viewer {
             && let Some(image) = &note.image
         {
             std::fs::remove_file(self.store.resolve(image)).ok();
-        }
-    }
-
-    pub(super) fn toggle_resolved(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = self.selected_note else {
-            return;
-        };
-        let status = self.change_notes(
-            |notes| {
-                let note = notes.iter_mut().find(|note| note.id == id)?;
-                note.status = match note.status {
-                    Status::Open => Status::Resolved,
-                    Status::Resolved => Status::Open,
-                };
-                Some(note.status)
-            },
-            cx,
-        );
-        match status.flatten() {
-            Some(Status::Resolved) => {
-                self.selected_note = None;
-                self.show_info(format!("note {id} résolue"), cx);
-            }
-            Some(Status::Open) => self.show_info(format!("note {id} rouverte"), cx),
-            None => {}
         }
     }
 
@@ -668,7 +771,7 @@ impl Viewer {
         let mut moved = false;
         for index in 0..self.notes.len() {
             let note = &self.notes[index];
-            if !note.is_open() || note.detached {
+            if note.detached {
                 continue;
             }
             let Some(found) = self.find_note(note, &snapshot.files, &texts) else {
@@ -910,18 +1013,18 @@ impl Viewer {
             let y = layout.top(page) + rect.y * layout.zoom;
             page < layout.page_count() && y < bottom && y + rect.height * layout.zoom > top
         };
-        let notes: Vec<&Note> =
-            self.notes_in_order()
-                .into_iter()
-                .filter(|note| {
-                    note.is_open()
-                        && self.places.get(&note.id).is_some_and(|place| {
-                            place.parts.iter().any(|(page, rects)| {
-                                rects.iter().any(|rect| on_screen(*page, rect))
-                            })
-                        })
+        let notes: Vec<&Note> = self
+            .notes_in_order()
+            .into_iter()
+            .filter(|note| {
+                self.places.get(&note.id).is_some_and(|place| {
+                    place
+                        .parts
+                        .iter()
+                        .any(|(page, rects)| rects.iter().any(|rect| on_screen(*page, rect)))
                 })
-                .collect();
+            })
+            .collect();
         div()
             .relative()
             .w(px(text * self.sidebar_ems))

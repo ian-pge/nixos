@@ -78,25 +78,22 @@ the status bar shows the first error in red; `e` opens it in Zed.
 | `g g` `G`, `home` `end` | Start or end of the document |
 | `+` `-`, `ctrl` + wheel | Zoom around the centre or the pointer |
 | `=`, `ctrl-0` | Fit the width, and follow window resizes |
-| `Enter` | Comment the line of the cursor: type the comment, `Enter` again to keep it (left empty, the note goes). The field edits as Vim: it opens in insert mode with a blinking bar, `Escape` goes to normal mode with a blinking block (motions, `d` `c` `y` with motions and text objects, `x` `p` `u` `ctrl-r`, `v`…), `Escape` again drops the note |
-| `e` | Open the first error in Zed |
-| `f` | Follow the typing, or not |
 | `/`, then `n` `N` | Search, then next and previous match (case counts once the search has a capital; spaces, line breaks and hyphenation do not) |
 | `ctrl-j` `ctrl-k`, `}` `{` | Move the line cursor, the dot always in the margin of a line in view: next or previous line, paragraph, across pages (a click puts it on a line; when scrolling takes it off the window, it comes back on the line in the middle). A formula, a table, a figure or an image is one step, taken whole |
-| `c` / `C` | Comment the line of the cursor / its whole paragraph |
 | `J` `K` | Move the line cursor selecting the lines from where it was, within the page; `}` `{` then go to the end or start of a paragraph, `ctrl-j` `ctrl-k` or `Escape` let go |
-| `Enter`, `c` or `a` on selected lines | Comment them |
-| `y` / `o` on selected lines | Copy them / go to the other end |
-| `p` | Take the pen to draw with the mouse, `p` again to put it down |
-| `u`, `ctrl-z` while drawing | Remove the last stroke |
-| `a` or `c` while drawing | Finish the drawing with a comment |
+| `Enter` | Comment the line of the cursor, or the lines selected, whatever comments are there already: type the comment, `Enter` again to keep it (left empty, the note goes). The field edits as Vim, in a monospaced font: it opens in insert mode with a blinking bar, `Escape` goes to normal mode with a blinking block (motions, `d` `c` `y` with motions and text objects, `x` `p` `u` `ctrl-r`, `v`…), `Escape` again drops a new note |
+| `shift-Enter` | The comments beside the line of the cursor (or the lines selected): a single one opens in the field to be changed; several are listed at the bottom, `j` `k` choose, `Enter` opens the one chosen, `x` deletes it, `Escape` closes the list |
 | `alt-j` `alt-k` (or `]` `[`) | The line cursor to the next or previous line with a note, across pages, the note taken (a click on a mark does the same for its note) |
-| `Enter` `a` `c` / `r` / `x` / `y` on a note | Edit its comment / resolve / delete / copy |
+| `x` / `y` on a note taken | Delete it / copy it |
 | `tab` | The notes on the screen, as scrolled, in their order on the pages: each its dot, its number and its comment, those on the line of the cursor (or the lines selected) lit in their colour; its text is the size of the pages' text |
 | `ctrl-h` `ctrl-l` | Move the edge of the list of notes to the left or right, the list wider or narrower (the mouse drags it too) |
-| `Escape` | Step back: selection, note, search |
+| `p` | Take the pen to draw with the mouse; `p` again or `Enter` put it down and ask for the drawing's comment, which it always has (left empty, the drawing goes). A drawing stays on the page it was begun on |
+| `u`, `ctrl-z` while drawing | Remove the last stroke |
+| `e` | Open the first error in Zed |
+| `f` | Follow the typing, or not |
 | `r` | Read the files on disk again |
-| `q` | Quit |
+| `Escape` | Step back: the keys, the list of comments, the drawing, what the agent highlighted, the selection, the note, the search |
+| `ctrl-/` | Every key, over the pages, until `ctrl-/` or `Escape` |
 
 ## Notes
 
@@ -137,21 +134,22 @@ opened), or else the git repository of the current directory.
 
 | Tool | What it does |
 | --- | --- |
-| `list_notes` | The notes (open ones by default) with their places, comments and pictures |
+| `list_notes` | The notes with their places, comments and pictures |
 | `get_note` | One note, with the source lines around its passage |
 | `add_note` | Leaves a comment of the agent's on a passage of a source file, violet or in a colour given: from and to as `current_view` gives the selection or the line of the cursor (a source line is often a whole paragraph), or else lines, or a passage of them |
 | `edit_note` | Changes the comment of any note, or the colour of its mark |
 | `delete_note` | Deletes any note |
-| `renumber_notes` | Numbers all the notes again from 1 without the gaps left by deleted ones: open notes first in reading order (page, then place on the page), then resolved ones; drawings' pictures are renamed with them, and an open window follows its notes |
+| `renumber_notes` | Numbers all the notes again from 1 without the gaps left by deleted ones, in reading order (page, then place on the page); drawings' pictures are renamed with them, and an open window follows its notes |
 | `current_view` | The document, page and source place the user is looking at, and what they selected (or the line of their cursor) with its text and source range |
-| `show_in_preview` | Scrolls the window to a place of a source file |
+| `show_in_preview` | Highlights a passage of a source file in the text, as with a highlighter pen (yellow, or a colour given), and scrolls there: from and to, or lines, or a passage of them, as for `add_note`. It stays until the user presses `Escape` and follows the edits; the next call replaces it, or adds to it with `add` |
 
 Zed starts it for its agents (`context_servers` in
 `home_manager/zed/settings.nix`): its own agent, and the external ones
-(Claude, Codex, Gemini), to which it forwards its MCP servers over ACP. A
-Codex thread taken up again after Zed restarted went without it, though.
-Registered with the agent itself, it is always there, in Zed and in a
-terminal (Codex has it this way):
+(Claude, Codex, Antigravity), to which it forwards its MCP servers over ACP;
+that is the only place it is declared. An agent that declares a server of the
+same name itself keeps its own: Zed's Codex adapter then shows a red card
+saying so at the start of each thread. To have it in an agent run in a
+terminal, register it with the agent:
 
 ```sh
 codex mcp add typster -- typster mcp
@@ -213,9 +211,10 @@ packages: a first compilation in 2.5 s, then 40 to 55 ms per keystroke and
 - `viewer/` is the GPUI window: `mod.rs` the view, scrolling and status bar,
   `lines.rs` the line cursor and the marks in the margin, `caret.rs` the
   selection and the mouse, `search.rs`, `annotate.rs` the notes, `draw.rs` the
-  pen. `input.rs` is the text field of comments and searches, and `vim.rs`
+  pen, `shown.rs` what an agent highlights, `keys.rs` the list of keys.
+  `input.rs` is the text field of comments and searches, and `vim.rs`
   the Vim editing of comments, as in the desktop's messenger.
-- `ipc.rs` is the window's socket (JSON lines: `ping`, `show`, `focus`,
+- `ipc.rs` is the window's socket (JSON lines: `ping`, `show`, `highlight`, `focus`,
   `view`, `includes`), `mcp.rs` the MCP server, `editor.rs` starts Zed in its
   own process group, so closing the window leaves Zed alone.
 

@@ -13,8 +13,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, anyhow, bail};
 use serde_json::{Value, json};
 
+use crate::anchor;
 use crate::ipc::{self, Request};
-use crate::notes::{self, Author, Kind, Note, Status};
+use crate::notes::{self, Author, Kind, Note};
 use crate::project::{self, Project};
 
 /// The protocol version spoken when the client does not ask for another.
@@ -39,7 +40,8 @@ current_view tells what the user is looking at and what they selected in typster
 speak of \"this\", of what they selected or highlighted, or of \"here\", look there first. \
 To comment there, give add_note the file, from and to of that selection: a line of the \
 source is often a whole paragraph, while the user selected lines of the page. \
-show_in_preview points the preview at a place. typster compiles the document again at every \
+To show the user something, show_in_preview scrolls typster to a passage and highlights it \
+in the text until they press Escape: point at what you speak of with it. typster compiles the document again at every \
 change of its files, whether made in Zed or on disk, and writes the PDF next to the main \
 file: there is no need to compile it yourself to see the result or to check it, \
 current_view gives the compilation errors.";
@@ -223,10 +225,6 @@ impl Tools {
     }
 
     fn list_notes(&self, arguments: &Value) -> Result<Vec<Value>> {
-        let status = arguments
-            .get("status")
-            .and_then(Value::as_str)
-            .unwrap_or("open");
         let document = arguments.get("document").and_then(Value::as_str);
         let pictures = arguments
             .get("include_images")
@@ -235,22 +233,14 @@ impl Tools {
         let notes: Vec<Note> = self
             .notes()?
             .into_iter()
-            .filter(|note| match status {
-                "all" => true,
-                "resolved" => !note.is_open(),
-                _ => note.is_open(),
-            })
             .filter(|note| document.is_none_or(|document| note.document == document))
             .collect();
         if notes.is_empty() {
-            let text = match status {
-                "all" => "No notes on this project.".to_string(),
-                status => format!("No {status} notes on this project."),
-            };
-            return Ok(vec![text_block(format!(
-                "{text} What the user selected in typster without making a note is in \
-                 current_view."
-            ))]);
+            return Ok(vec![text_block(
+                "No notes on this project. What the user selected in typster without \
+                 making a note is in current_view."
+                    .to_string(),
+            )]);
         }
         let summary: Vec<Value> = notes.iter().map(describe).collect();
         let mut content = vec![text_block(serde_json::to_string_pretty(&summary)?)];
@@ -304,41 +294,13 @@ impl Tools {
         let path = project::canonical(&self.root.join(file))?;
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("cannot read {}", path.display()))?;
-        let range = match arguments.get("from").and_then(Value::as_str) {
-            Some(from) => {
-                let start = offset_of_place(&text, from)?;
-                let end = match arguments.get("to").and_then(Value::as_str) {
-                    Some(to) => offset_of_place(&text, to)?,
-                    None => text[start..]
-                        .find('\n')
-                        .map_or(text.len(), |end| start + end),
-                };
-                if end <= start {
-                    bail!("« to » must come after « from »");
-                }
-                start..end
-            }
-            None => {
-                let line = arguments
-                    .get("line")
-                    .and_then(Value::as_u64)
-                    .ok_or_else(|| anyhow!("give the line, or from and to"))?
-                    as usize;
-                let end_line = arguments
-                    .get("end_line")
-                    .and_then(Value::as_u64)
-                    .map_or(line, |end| end as usize);
-                let quote = arguments.get("text").and_then(Value::as_str);
-                passage(&text, line, end_line, quote)?
-            }
-        };
+        let range = passage_argument(&text, arguments)?;
         let project = Project::locate(&path, None, None)?;
         let store = notes::Store::new(&self.root, &project.main);
         let mut note = Note {
             id: 0,
             document: store.document.clone(),
             kind: Kind::Highlight,
-            status: Status::Open,
             author: Author::Agent,
             color: color_argument(arguments)?.unwrap_or_default(),
             created: notes::now(),
@@ -435,7 +397,7 @@ impl Tools {
                 .map(|(old, new)| format!("{old}→{new}"))
                 .collect();
             format!(
-                "Renumbered the notes 1 to {count}, open ones first in reading order. \
+                "Renumbered the notes 1 to {count}, in reading order. \
                  Changed: {}. Older numbers no longer refer to the same notes.",
                 moves.join(", ")
             )
@@ -462,15 +424,22 @@ impl Tools {
         Ok(vec![text_block(serde_json::to_string_pretty(&views)?)])
     }
 
-    /// Points the preview at a place of a source file.
+    /// Highlights a passage of a source file in the preview, and scrolls
+    /// there: it stays highlighted until the user presses Escape.
     fn show_in_preview(&self, arguments: &Value) -> Result<Vec<Value>> {
         let file = arguments
             .get("file")
             .and_then(Value::as_str)
             .ok_or_else(|| anyhow!("give the file"))?;
-        let line = arguments.get("line").and_then(Value::as_u64).unwrap_or(1) as usize;
-        let column = arguments.get("column").and_then(Value::as_u64).unwrap_or(1) as usize;
         let path = project::canonical(&self.root.join(file))?;
+        let text = std::fs::read_to_string(&path)
+            .with_context(|| format!("cannot read {}", path.display()))?;
+        let range = passage_argument(&text, arguments)?;
+        let color = color_argument(arguments)?.unwrap_or_default();
+        let add = arguments
+            .get("add")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let project = Project::locate(&path, None, None)?;
         let socket = ipc::viewer_for(&path, &project.main)
             .or_else(|| {
@@ -478,13 +447,22 @@ impl Tools {
                 ipc::send(&own, &Request::Ping).is_ok().then_some(own)
             })
             .ok_or_else(|| anyhow!("no typster window shows the document of {file}"))?;
+        let (before, after) = anchor::context(&text, &range);
+        let (from, to) = (
+            notes::line_column(&text, range.start),
+            notes::line_column(&text, range.end),
+        );
         let response = ipc::send(
             &socket,
-            &Request::Show {
+            &Request::Highlight {
                 path,
-                line,
-                column,
-                bytes: false,
+                start: range.start,
+                end: range.end,
+                source: text[range].to_string(),
+                before,
+                after,
+                color: color.clone(),
+                add,
             },
         )?;
         if !response.ok {
@@ -494,8 +472,20 @@ impl Tools {
                     .unwrap_or_else(|| "the window refused".into())
             );
         }
+        let name = if color.is_empty() {
+            "yellow".to_string()
+        } else {
+            color_name(&color)
+        };
+        let also = if add {
+            ", along with what was highlighted already"
+        } else {
+            ""
+        };
         Ok(vec![text_block(format!(
-            "The preview shows {file}:{line}."
+            "typster shows {file} from {}:{} to {}:{}, highlighted in {name}{also}. It stays \
+             highlighted until the user presses Escape or you show something else.",
+            from.0, from.1, to.0, to.1
         ))])
     }
 
@@ -605,6 +595,34 @@ fn note_id(arguments: &Value) -> Result<u32> {
 
 /// The bytes of lines `line` to `end_line` of `text`, from 1, without the
 /// spaces around them; or of `quote` within those lines.
+/// The passage of `text` the arguments give: from and to, as current_view
+/// gives them, or else lines, or a passage of them.
+fn passage_argument(text: &str, arguments: &Value) -> Result<std::ops::Range<usize>> {
+    if let Some(from) = arguments.get("from").and_then(Value::as_str) {
+        let start = offset_of_place(text, from)?;
+        let end = match arguments.get("to").and_then(Value::as_str) {
+            Some(to) => offset_of_place(text, to)?,
+            None => text[start..]
+                .find('\n')
+                .map_or(text.len(), |end| start + end),
+        };
+        if end <= start {
+            bail!("« to » must come after « from »");
+        }
+        return Ok(start..end);
+    }
+    let line = arguments
+        .get("line")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| anyhow!("give the line, or from and to"))? as usize;
+    let end_line = arguments
+        .get("end_line")
+        .and_then(Value::as_u64)
+        .map_or(line, |end| end as usize);
+    let quote = arguments.get("text").and_then(Value::as_str);
+    passage(text, line, end_line, quote)
+}
+
 fn passage(
     text: &str,
     line: usize,
@@ -652,7 +670,6 @@ fn describe(note: &Note) -> Value {
         "id": note.id,
         "document": note.document,
         "kind": note.kind,
-        "status": note.status,
         "author": note.author,
         "page": note.page,
     });
@@ -720,11 +737,6 @@ fn tools() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "status": {
-                        "type": "string",
-                        "enum": ["open", "resolved", "all"],
-                        "description": "Which notes; open ones by default."
-                    },
                     "document": {
                         "type": "string",
                         "description": "Only the notes of this main file, relative to the project root."
@@ -797,8 +809,8 @@ fn tools() -> Value {
         {
             "name": "renumber_notes",
             "description": "Number all the notes of the project again from 1, without the \
-                gaps left by deleted notes: open notes first, in reading order (document, \
-                page, place on the page), then resolved ones. Call it when the user asks to \
+                gaps left by deleted notes, in reading order (document, page, place on the \
+                page). Call it when the user asks to \
                 clean up, reorder or compact the numbers of the notes. Gives each number \
                 that changed; numbers read before no longer apply.",
             "inputSchema": {"type": "object", "properties": {}}
@@ -818,16 +830,27 @@ fn tools() -> Value {
         },
         {
             "name": "show_in_preview",
-            "description": "Scroll the typster preview to a place of a source file and \
-                highlight it, to show the user something.",
+            "description": "Show the user a passage of a source file in typster: the preview \
+                scrolls there and highlights exactly that passage in the text, as with a \
+                highlighter pen, yellow unless given a color. It stays highlighted until the \
+                user presses Escape; the next call replaces it, unless add is true, which \
+                keeps what is highlighted already, to show several passages at once. Give \
+                from and to (line:column, as current_view gives them), or else line, with \
+                end_line or text. Use it to point at something while answering, rather than \
+                quoting it only; leave a note (add_note) for what should stay.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "file": {"type": "string", "description": "Relative to the project root, or absolute."},
-                    "line": {"type": "integer", "description": "From 1."},
-                    "column": {"type": "integer", "description": "From 1, in characters."}
+                    "from": {"type": "string", "description": "Where the passage starts, as line:column from 1, the column in characters."},
+                    "to": {"type": "string", "description": "Where it ends, just after it, as line:column. The end of the line of from by default."},
+                    "line": {"type": "integer", "description": "Without from: the first line, from 1."},
+                    "end_line": {"type": "integer", "description": "The last line, the first by default."},
+                    "text": {"type": "string", "description": "A passage of those lines to highlight rather than all of them, as written in the source."},
+                    "color": {"type": "string", "description": "As for add_note. Yellow by default."},
+                    "add": {"type": "boolean", "description": "Keep what is highlighted already. False by default."}
                 },
-                "required": ["file", "line"]
+                "required": ["file"]
             }
         }
     ])
@@ -941,17 +964,6 @@ mod tests {
         let unknown = call("reply_to_note", json!({"id": 1, "reply": "?"}));
         assert_eq!(unknown["isError"], true);
 
-        // Resolved in the window, with r: no longer listed as open.
-        store
-            .update(|notes| notes[0].status = Status::Resolved)
-            .unwrap();
-        let open = call("list_notes", json!({}));
-        assert!(
-            open["content"][0]["text"]
-                .as_str()
-                .unwrap()
-                .starts_with("No open")
-        );
         let missing = call("get_note", json!({"id": 9}));
         assert_eq!(missing["isError"], true);
 
@@ -1033,8 +1045,9 @@ mod tests {
         );
         assert_eq!(elsewhere["isError"], true);
 
-        // Notes 2 and 4 are left after 3 goes: renumbering closes the gap,
-        // the open ones first, in the order of the text.
+        // Notes 1, 2 and 4 are left after 3 goes: renumbering closes the gap,
+        // in the order of the places stored (that of 1 is from before the line
+        // added at the top, so it comes first).
         for (text, comment) in [("phrase", "deux"), ("revoir", "trois"), ("Une", "quatre")] {
             let added = call(
                 "add_note",
@@ -1046,7 +1059,7 @@ mod tests {
         let renumbered = call("renumber_notes", json!({}));
         assert_eq!(renumbered["isError"], false, "{renumbered}");
         let message = renumbered["content"][0]["text"].as_str().unwrap();
-        assert!(message.contains("4→1, 1→3"), "{message}");
+        assert!(message.contains("4→2, 2→3"), "{message}");
         let numbered: Vec<(u32, String)> = notes::all(&root)
             .unwrap()
             .into_iter()
@@ -1055,9 +1068,9 @@ mod tests {
         assert_eq!(
             numbered,
             [
-                (1, "quatre".to_string()),
-                (2, "deux".to_string()),
-                (3, "plus court".to_string()),
+                (1, "plus court".to_string()),
+                (2, "quatre".to_string()),
+                (3, "deux".to_string()),
             ]
         );
         let again = call("renumber_notes", json!({}));

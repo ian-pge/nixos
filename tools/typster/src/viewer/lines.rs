@@ -330,19 +330,11 @@ impl Viewer {
         }
     }
 
-    /// The characters of the line under the cursor, or of its paragraph.
-    pub(super) fn cursor_chars(&self, paragraph: bool) -> Option<(usize, Range<usize>)> {
+    /// The characters of the line under the cursor.
+    pub(super) fn cursor_chars(&self) -> Option<(usize, Range<usize>)> {
         let (Cursor { page, row }, rows) = self.cursor_rows()?;
         let text = self.texts.get(page)?.as_ref()?;
-        let (first, last) = if paragraph {
-            (paragraph_start(&rows, row), paragraph_end(&rows, row))
-        } else {
-            (row, row)
-        };
-        Some((
-            page,
-            text.row_chars(&rows[first]).start..text.row_chars(&rows[last]).end,
-        ))
+        Some((page, text.row_chars(&rows[row])))
     }
 
     /// The characters of the lines selected from the anchor to the cursor.

@@ -35,6 +35,25 @@ pub enum Request {
         #[serde(default)]
         bytes: bool,
     },
+    /// Highlight a passage of a source file, a byte range of its text on
+    /// disk, until the user presses Escape, and show it. Its text and the
+    /// text around it find it again if the window's text differs, as while
+    /// Zed has edits not yet saved. `color` is `#rrggbb`, or empty for
+    /// yellow; `add` keeps what is highlighted already.
+    Highlight {
+        path: PathBuf,
+        start: usize,
+        end: usize,
+        source: String,
+        #[serde(default)]
+        before: String,
+        #[serde(default)]
+        after: String,
+        #[serde(default)]
+        color: String,
+        #[serde(default)]
+        add: bool,
+    },
     /// Is this file part of the document?
     Includes { path: PathBuf },
     /// What is in view.

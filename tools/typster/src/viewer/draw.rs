@@ -4,8 +4,9 @@
 //! line), with a picture of it for the agent, and moves with that when the
 //! document changes.
 //!
-//! While drawing, `u` takes the last stroke back, `a` keeps the drawing and
-//! asks for a comment, and Enter, Escape or `p` keep it.
+//! While drawing, `u` takes the last stroke back; Enter, Escape or `p` keep
+//! the drawing and ask for its comment, as for a comment on lines: left
+//! empty, the drawing goes. A drawing stays on the page it was begun on.
 
 use std::ops::Range;
 use std::path::PathBuf;
@@ -54,10 +55,11 @@ pub(super) struct Ink {
 }
 
 impl Viewer {
-    /// `p`: takes the pen, or puts it down and keeps the drawing.
-    pub(super) fn toggle_drawing(&mut self, cx: &mut Context<Self>) {
+    /// `p`: takes the pen, or puts it down, keeps the drawing and asks for
+    /// its comment.
+    pub(super) fn toggle_drawing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.drawing.is_some() {
-            self.finish_drawing(cx);
+            self.finish_drawing(window, cx);
             return;
         }
         if self.snapshot.is_none() {
@@ -66,32 +68,22 @@ impl Viewer {
         self.mode = Mode::Normal;
         self.drag = None;
         self.selected_note = None;
+        self.chooser = None;
         self.drawing = Some(Drawing::default());
         cx.notify();
     }
 
-    /// Puts the pen down and keeps what was drawn as a note, which is then
-    /// taken so that `a` comments it and `x` deletes it.
-    pub(super) fn finish_drawing(&mut self, cx: &mut Context<Self>) {
-        if let Some(id) = self.keep_drawing(cx) {
-            self.show_info(format!("note {id} enregistrée"), cx);
-        }
+    /// Puts the pen down, keeps what was drawn as a note and asks for its
+    /// comment: a drawing always has one, and goes if it is left empty.
+    pub(super) fn finish_drawing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
-    }
-
-    /// `a` while drawing: keeps the drawing and asks for a comment on it.
-    pub(super) fn comment_drawing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(id) = self.keep_drawing(cx) {
-            self.open_comment(id, false, window, cx);
+        let Some(drawing) = self.drawing.take() else {
+            return;
+        };
+        if let Some(id) = self.save_drawing(drawing, cx) {
+            self.selected_note = Some(id);
+            self.open_comment(id, true, window, cx);
         }
-    }
-
-    fn keep_drawing(&mut self, cx: &mut Context<Self>) -> Option<u32> {
-        let drawing = self.drawing.take()?;
-        cx.notify();
-        let id = self.save_drawing(drawing, cx)?;
-        self.selected_note = Some(id);
-        Some(id)
     }
 
     /// `u` while drawing: takes the last stroke back.
@@ -108,7 +100,7 @@ impl Viewer {
     }
 
     /// A press while drawing starts a stroke. A drawing stays on its page:
-    /// a press on another page keeps it and starts another one there.
+    /// a press on another page draws nothing until it is finished.
     pub(super) fn pen_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
         let (page, x, y) = self.page_point(event.position);
         if page >= self.pages.len() {
@@ -119,11 +111,8 @@ impl Viewer {
             .as_ref()
             .and_then(|drawing| drawing.page)
             .is_some_and(|other| other != page);
-        if elsewhere
-            && let Some(drawing) = self.drawing.replace(Drawing::default())
-            && let Some(id) = self.save_drawing(drawing, cx)
-        {
-            self.show_info(format!("note {id} enregistrée"), cx);
+        if elsewhere {
+            return;
         }
         let point = self.clamp_to_page(page, x, y);
         let Some(drawing) = &mut self.drawing else {
@@ -267,7 +256,6 @@ impl Viewer {
                 id: 0,
                 document: self.store.document.clone(),
                 kind: Kind::Drawing,
-                status: notes::Status::Open,
                 author: notes::Author::User,
                 color: String::new(),
                 created: notes::now(),

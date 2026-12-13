@@ -10,8 +10,10 @@
 mod annotate;
 mod caret;
 mod draw;
+mod keys;
 mod lines;
 mod search;
+mod shown;
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -74,7 +76,6 @@ actions!(
         /// search matches.
         Escape,
         Reload,
-        Quit,
         /// Moves the cursor a line down or up, selecting the lines from
         /// where it was.
         SelectDown,
@@ -85,14 +86,16 @@ actions!(
         ParagraphUp,
         /// Comments the line of the cursor, or the selected lines.
         CommentLine,
-        /// Comments the paragraph of the cursor.
-        CommentParagraph,
-        /// Moves the cursor to the other end of the selection.
-        SwapEnds,
-        /// Copies the selected text.
-        Yank,
-        /// Highlights the selected text and writes a comment on it.
-        Annotate,
+        /// Opens the comments beside the line of the cursor, to change one.
+        ChooseComment,
+        /// In the comments opened: the next or previous one, change it,
+        /// delete it.
+        ChooseNext,
+        ChoosePrevious,
+        EditChosen,
+        DeleteChosen,
+        /// Shows every key, or hides them.
+        ToggleKeys,
         Search,
         NextMatch,
         PreviousMatch,
@@ -103,18 +106,14 @@ actions!(
         WidenNotes,
         /// Moves the edge of the notes panel to the right.
         NarrowNotes,
-        EditComment,
         DeleteNote,
-        ToggleResolved,
         YankNote,
         /// Takes the pen to draw with the mouse, or puts it down.
         ToggleDrawing,
         /// Takes the last stroke back.
         UndoStroke,
-        /// Keeps the drawing as a note.
+        /// Keeps the drawing as a note and asks for its comment.
         FinishDrawing,
-        /// Keeps the drawing and writes a comment on it.
-        CommentDrawing,
     ]
 );
 
@@ -220,7 +219,6 @@ pub fn run(options: Options) -> anyhow::Result<()> {
     application().run(move |cx: &mut App| {
         bind_keys(cx);
         input::bind_keys(cx);
-        cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
         cx.on_window_closed(|cx: &mut App, _| {
             if cx.windows().is_empty() {
                 cx.quit();
@@ -285,7 +283,7 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("f", ToggleFollow, context),
         KeyBinding::new("escape", Escape, context),
         KeyBinding::new("r", Reload, context),
-        KeyBinding::new("q", Quit, context),
+        KeyBinding::new("ctrl-/", ToggleKeys, context),
         KeyBinding::new("ctrl-j", LineDown, context),
         KeyBinding::new("ctrl-down", LineDown, context),
         KeyBinding::new("ctrl-k", LineUp, context),
@@ -314,41 +312,35 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-right", NarrowNotes, context),
         KeyBinding::new("p", ToggleDrawing, context),
     ]);
-    // Bound after the keys above, these win over them in their mode.
-    let cursor = Some("TypstViewer && !selecting && !note && !drawing");
+    // Bound after the keys above, these win over them in their mode. Enter
+    // always comments the line of the cursor, or the lines selected;
+    // shift-enter opens the comments already there.
+    let cursor = Some("TypstViewer && !drawing && !choosing");
     cx.bind_keys([
         KeyBinding::new("enter", CommentLine, cursor),
-        KeyBinding::new("c", CommentLine, cursor),
-        KeyBinding::new("a", CommentLine, cursor),
-        KeyBinding::new("shift-c", CommentParagraph, cursor),
-        KeyBinding::new("shift-a", CommentParagraph, cursor),
-    ]);
-    let selecting = Some("TypstViewer && selecting");
-    cx.bind_keys([
-        KeyBinding::new("o", SwapEnds, selecting),
-        KeyBinding::new("y", Yank, selecting),
-        KeyBinding::new("ctrl-c", Yank, selecting),
-        KeyBinding::new("enter", Annotate, selecting),
-        KeyBinding::new("a", Annotate, selecting),
-        KeyBinding::new("c", Annotate, selecting),
+        KeyBinding::new("shift-enter", ChooseComment, cursor),
     ]);
     let note = Some("TypstViewer && note");
     cx.bind_keys([
-        KeyBinding::new("a", EditComment, note),
-        KeyBinding::new("c", EditComment, note),
         KeyBinding::new("x", DeleteNote, note),
         KeyBinding::new("delete", DeleteNote, note),
-        KeyBinding::new("r", ToggleResolved, note),
-        KeyBinding::new("enter", EditComment, note),
         KeyBinding::new("y", YankNote, note),
+    ]);
+    let choosing = Some("TypstViewer && choosing");
+    cx.bind_keys([
+        KeyBinding::new("j", ChooseNext, choosing),
+        KeyBinding::new("down", ChooseNext, choosing),
+        KeyBinding::new("k", ChoosePrevious, choosing),
+        KeyBinding::new("up", ChoosePrevious, choosing),
+        KeyBinding::new("enter", EditChosen, choosing),
+        KeyBinding::new("x", DeleteChosen, choosing),
+        KeyBinding::new("delete", DeleteChosen, choosing),
     ]);
     let drawing = Some("TypstViewer && drawing");
     cx.bind_keys([
         KeyBinding::new("u", UndoStroke, drawing),
         KeyBinding::new("ctrl-z", UndoStroke, drawing),
         KeyBinding::new("enter", FinishDrawing, drawing),
-        KeyBinding::new("a", CommentDrawing, drawing),
-        KeyBinding::new("c", CommentDrawing, drawing),
         // The pen is for drawing: no lines selected meanwhile.
         KeyBinding::new("shift-j", NoAction {}, drawing),
         KeyBinding::new("shift-k", NoAction {}, drawing),
@@ -519,6 +511,13 @@ pub struct Viewer {
     resizing_sidebar: bool,
     /// The drawing being made while the pen is taken.
     drawing: Option<draw::Drawing>,
+    /// The comments beside the line of the cursor, opened with shift-enter
+    /// to change one.
+    chooser: Option<annotate::Chooser>,
+    /// What an agent highlighted to show it, until Escape.
+    shown: Vec<shown::Shown>,
+    /// Every key, shown with ctrl-/.
+    show_keys: bool,
     _watcher: Option<notify::RecommendedWatcher>,
     notes_watcher: Option<notify::RecommendedWatcher>,
 }
@@ -646,6 +645,9 @@ impl Viewer {
             sidebar_ems: SIDEBAR_EMS,
             resizing_sidebar: false,
             drawing: None,
+            chooser: None,
+            shown: Vec::new(),
+            show_keys: false,
             _watcher: watcher,
             notes_watcher: None,
         };
@@ -716,6 +718,30 @@ impl Viewer {
                 self.run_pending(cx);
                 Response::ok()
             }
+            Request::Highlight {
+                path,
+                start,
+                end,
+                source,
+                before,
+                after,
+                color,
+                add,
+            } => {
+                let asked = shown::Asked {
+                    path,
+                    range: start..end,
+                    source,
+                    before,
+                    after,
+                    color,
+                    add,
+                };
+                match self.highlight(asked, cx) {
+                    Ok(()) => Response::ok(),
+                    Err(error) => Response::error(error),
+                }
+            }
             Request::Includes { path } => {
                 let path = std::fs::canonicalize(&path).unwrap_or(path);
                 let included = path == self.project.main
@@ -773,7 +799,7 @@ impl Viewer {
     fn selection_report(&mut self) -> Option<serde_json::Value> {
         let (kind, (page, chars)) = match self.selection() {
             Some(selection) => ("selected", selection),
-            None => ("line under the cursor", self.cursor_chars(false)?),
+            None => ("line under the cursor", self.cursor_chars()?),
         };
         let text = self.page_text(page)?.text(chars.clone());
         let mut report = serde_json::json!({
@@ -896,7 +922,10 @@ impl Viewer {
         }
         self.pending_edit = snapshot.edit.clone();
         match &previous {
-            Some(previous) => self.carry_notes(&previous.files, &snapshot.files, cx),
+            Some(previous) => {
+                self.carry_notes(&previous.files, &snapshot.files, cx);
+                self.carry_shown(&previous.files, &snapshot.files);
+            }
             None => self.verify_notes(cx),
         }
         self.read_texts(cx);
@@ -963,6 +992,7 @@ impl Viewer {
     /// The text of every page is known: what waited for it can be done.
     fn texts_ready(&mut self, cx: &mut Context<Self>) {
         self.place_notes(cx);
+        self.place_shown();
         self.refresh_search();
         self.run_pending(cx);
         cx.notify();
@@ -1450,9 +1480,15 @@ impl Viewer {
 
     /// Escape: steps back one level, from the most specific state. Putting
     /// the pen down keeps the drawing: `x` then deletes it.
-    fn escape(&mut self, cx: &mut Context<Self>) {
-        if self.drawing.is_some() {
-            self.finish_drawing(cx);
+    fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.show_keys {
+            self.show_keys = false;
+        } else if self.chooser.is_some() {
+            self.chooser = None;
+        } else if self.drawing.is_some() {
+            self.finish_drawing(window, cx);
+        } else if !self.shown.is_empty() {
+            self.shown.clear();
         } else if !matches!(self.mode, Mode::Normal) {
             self.mode = Mode::Normal;
         } else if self.selected_note.is_some() {
@@ -1698,6 +1734,7 @@ impl Viewer {
     ) -> Vec<Overlay> {
         let mut overlays = Vec::new();
         self.note_overlays(layout, visible, &mut overlays);
+        self.shown_overlays(layout, visible, &mut overlays);
         self.match_overlays(layout, visible, &mut overlays);
         if let Some(flash) = &self.flash {
             let strength = flash.strength();
@@ -1793,6 +1830,10 @@ impl Viewer {
         context.add(KEY_CONTEXT);
         if self.drawing.is_some() {
             context.add("drawing");
+            return context;
+        }
+        if self.chooser.is_some() {
+            context.add("choosing");
             return context;
         }
         match &self.mode {
@@ -1945,7 +1986,7 @@ impl Render for Viewer {
         let input = if self.prompt.is_some() {
             input_text * INPUT_LINES
         } else {
-            0.0
+            self.chooser_height(input_text)
         };
         self.set_viewport((
             pages_width,
@@ -2045,7 +2086,11 @@ impl Render for Viewer {
                 };
                 this.show_info(text, cx);
             }))
-            .on_action(cx.listener(|this, _: &Escape, _, cx| this.escape(cx)))
+            .on_action(cx.listener(|this, _: &Escape, window, cx| this.escape(window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleKeys, _, cx| {
+                this.show_keys = !this.show_keys;
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &Reload, _, cx| {
                 this.compiler.send(Command::Reload);
                 this.show_info("relecture des fichiers", cx);
@@ -2056,17 +2101,16 @@ impl Render for Viewer {
             .on_action(cx.listener(|this, _: &LineUp, _, cx| this.move_line(false, cx)))
             .on_action(cx.listener(|this, _: &ParagraphDown, _, cx| this.move_paragraph(true, cx)))
             .on_action(cx.listener(|this, _: &ParagraphUp, _, cx| this.move_paragraph(false, cx)))
-            .on_action(cx.listener(|this, _: &CommentLine, window, cx| {
-                this.comment_cursor(false, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &CommentParagraph, window, cx| {
-                this.comment_cursor(true, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SwapEnds, _, cx| this.swap_ends(cx)))
-            .on_action(cx.listener(|this, _: &Yank, _, cx| this.yank(cx)))
-            .on_action(cx.listener(|this, _: &Annotate, window, cx| {
-                this.highlight_selection(true, window, cx)
-            }))
+            .on_action(
+                cx.listener(|this, _: &CommentLine, window, cx| this.comment_cursor(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ChooseComment, window, cx| this.choose_comment(window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ChooseNext, _, cx| this.step_chosen(true, cx)))
+            .on_action(cx.listener(|this, _: &ChoosePrevious, _, cx| this.step_chosen(false, cx)))
+            .on_action(cx.listener(|this, _: &EditChosen, window, cx| this.edit_chosen(window, cx)))
+            .on_action(cx.listener(|this, _: &DeleteChosen, _, cx| this.delete_chosen(cx)))
             .on_action(cx.listener(|this, _: &Search, window, cx| this.open_search(window, cx)))
             .on_action(cx.listener(|this, _: &NextMatch, _, cx| this.step_match(true, cx)))
             .on_action(cx.listener(|this, _: &PreviousMatch, _, cx| this.step_match(false, cx)))
@@ -2082,19 +2126,14 @@ impl Render for Viewer {
                 this.show_notes = !this.show_notes;
                 cx.notify();
             }))
-            .on_action(
-                cx.listener(|this, _: &EditComment, window, cx| this.edit_comment(window, cx)),
-            )
             .on_action(cx.listener(|this, _: &DeleteNote, _, cx| this.delete_note(cx)))
-            .on_action(cx.listener(|this, _: &ToggleResolved, _, cx| this.toggle_resolved(cx)))
             .on_action(cx.listener(|this, _: &YankNote, _, cx| this.yank_note(cx)))
-            .on_action(cx.listener(|this, _: &ToggleDrawing, _, cx| this.toggle_drawing(cx)))
-            .on_action(cx.listener(|this, _: &UndoStroke, _, cx| this.undo_stroke(cx)))
-            .on_action(cx.listener(|this, _: &FinishDrawing, _, cx| this.finish_drawing(cx)))
             .on_action(
-                cx.listener(|this, _: &CommentDrawing, window, cx| {
-                    this.comment_drawing(window, cx)
-                }),
+                cx.listener(|this, _: &ToggleDrawing, window, cx| this.toggle_drawing(window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &UndoStroke, _, cx| this.undo_stroke(cx)))
+            .on_action(
+                cx.listener(|this, _: &FinishDrawing, window, cx| this.finish_drawing(window, cx)),
             )
             .when(drawing, |area| area.cursor_crosshair())
             .on_scroll(cx.listener(Self::on_scroll))
@@ -2148,7 +2187,10 @@ impl Render for Viewer {
                 )
                 .size_full(),
             )
-            .when(empty, |area| area.child(self.render_placeholder()));
+            .when(empty, |area| area.child(self.render_placeholder()))
+            .when(self.show_keys, |area| {
+                area.child(self.render_keys(keys::keys_text(input_text, pages_width)))
+            });
 
         div()
             .size_full()
@@ -2175,7 +2217,8 @@ impl Render for Viewer {
             )
             .children(
                 self.prompt
-                    .map(|prompt| self.render_prompt(prompt, input_text)),
+                    .map(|prompt| self.render_prompt(prompt, input_text).into_any_element())
+                    .or_else(|| self.render_chooser(input_text)),
             )
             .child(
                 div()

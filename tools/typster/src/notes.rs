@@ -48,14 +48,6 @@ impl Author {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Status {
-    #[default]
-    Open,
-    Resolved,
-}
-
 /// A line drawn with the mouse.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Stroke {
@@ -121,8 +113,6 @@ pub struct Note {
     /// The main file of the document, relative to the project root.
     pub document: String,
     pub kind: Kind,
-    #[serde(default)]
-    pub status: Status,
     #[serde(default, skip_serializing_if = "Author::is_user")]
     pub author: Author,
     /// The colour of its mark, `#rrggbb`, when its author chose one.
@@ -182,10 +172,6 @@ impl Note {
     /// The page, counted from 0.
     pub fn page_index(&self) -> usize {
         self.page.saturating_sub(1)
-    }
-
-    pub fn is_open(&self) -> bool {
-        self.status == Status::Open
     }
 
     pub fn range(&self) -> Range<usize> {
@@ -365,9 +351,8 @@ pub fn renumber_all(root: &Path) -> Result<(usize, Vec<(u32, u32)>)> {
     })
 }
 
-/// Numbers the notes again from 1 in reading order: the open ones first,
-/// by document, page and place on the page, then the resolved ones. Gives
-/// each number that changed, old and new.
+/// Numbers the notes again from 1 in reading order: by document, page and
+/// place on the page. Gives each number that changed, old and new.
 pub fn renumber(notes: &mut [Note]) -> Vec<(u32, u32)> {
     notes.sort_by(reading_order);
     let mut changed = Vec::new();
@@ -387,9 +372,8 @@ fn reading_order(a: &Note, b: &Note) -> std::cmp::Ordering {
             .map_or((f32::MAX, f32::MAX), |rect| (rect.y, rect.x))
     };
     let (a_top, b_top) = (top(a), top(b));
-    (a.status != Status::Open)
-        .cmp(&(b.status != Status::Open))
-        .then_with(|| a.document.cmp(&b.document))
+    a.document
+        .cmp(&b.document)
         // Those never placed on a page after the others.
         .then_with(|| (a.page == 0).cmp(&(b.page == 0)))
         .then_with(|| a.page.cmp(&b.page))
@@ -510,7 +494,6 @@ pub mod tests {
             id: 1,
             document: "main.typ".into(),
             kind: Kind::Highlight,
-            status: Status::Open,
             author: Author::User,
             color: String::new(),
             created: now(),
@@ -626,10 +609,7 @@ pub mod tests {
         let store = Store::new(&root, &root.join("main.typ"));
         store
             .update(|notes| {
-                notes.push(Note {
-                    status: Status::Resolved,
-                    ..at(2, 1, 0.0)
-                });
+                notes.push(at(2, 3, 0.0));
                 notes.push(Note {
                     image: Some(picture(9)),
                     ..at(9, 2, 50.0)

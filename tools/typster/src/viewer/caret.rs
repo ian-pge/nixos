@@ -1,13 +1,13 @@
 //! The selection and the mouse. Only whole lines are selected: the line of
-//! the cursor, or the lines selected with `v` (see `lines.rs`). A click puts
-//! the cursor on the line clicked, takes a note, or follows a link.
+//! the cursor, or the lines selected with `J` and `K` (see `lines.rs`). A
+//! click puts the cursor on the line clicked, takes a note, or follows a
+//! link.
 
 use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{
-    ClipboardItem, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    Point, Window,
+    Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Window,
 };
 
 use super::Viewer;
@@ -74,36 +74,12 @@ impl Viewer {
         })
     }
 
-    /// o: moves the cursor to the other end of the selection.
-    pub(super) fn swap_ends(&mut self, cx: &mut Context<Self>) {
-        let (Mode::Line { anchor }, Some(cursor)) = (&mut self.mode, &mut self.cursor) else {
-            return;
-        };
-        std::mem::swap(&mut cursor.row, anchor);
-        self.reveal_line();
-        cx.notify();
-    }
-
     /// The selected text: its page and characters.
     pub(super) fn selection(&self) -> Option<(usize, Range<usize>)> {
         match self.mode {
             Mode::Line { anchor } => self.selected_lines(anchor),
             Mode::Normal => None,
         }
-    }
-
-    /// y: copies the selected text.
-    pub(super) fn yank(&mut self, cx: &mut Context<Self>) {
-        let Some((page, range)) = self.selection() else {
-            return;
-        };
-        let Some(text) = self.page_text(page) else {
-            return;
-        };
-        let copied = text.text(range);
-        cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
-        self.mode = Mode::Normal;
-        self.show_info(format!("copié : « {} »", shorten(&copied, 60)), cx);
     }
 
     pub(super) fn on_mouse_down(
@@ -177,15 +153,5 @@ impl Viewer {
             }
         }
         cx.notify();
-    }
-}
-
-/// At most `length` characters of `text`, with an ellipsis if cut.
-pub(super) fn shorten(text: &str, length: usize) -> String {
-    if text.chars().count() <= length {
-        text.to_string()
-    } else {
-        let cut: String = text.chars().take(length.saturating_sub(1)).collect();
-        format!("{}…", cut.trim_end())
     }
 }
