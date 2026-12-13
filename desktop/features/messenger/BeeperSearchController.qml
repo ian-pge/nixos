@@ -22,6 +22,7 @@ Scope {
   property var usedCursors: ({})
   readonly property string chatID: beeperData.currentChatID
   readonly property var currentMatch: results[index] || null
+  readonly property bool searching: debounce.running || loading
   readonly property string counter: errorText ? "" : loading ? (results.length ? "Loading matches…" : "Searching…")
     : !query.trim() ? "" : !results.length ? (debounce.running ? "Searching…" : "No matches")
     : (index >= 0 ? (index + 1) + " / " : "") + results.length + (hasMore ? "+" : "") + (index < 0 ? " matches" : "")
@@ -34,9 +35,13 @@ Scope {
     cursor = ""; hasMore = false; errorText = ""; failedPage = false; usedCursors = ({});
     navigateWhenReady = false; pendingIndex = -1;
   }
-  function close() { opened = false; query = ""; reset(); }
+  function close() {
+    if (!opened && !query) return;
+    opened = false;
+    if (query) query = "";
+    else reset();
+  }
   onChatIDChanged: close()
-  onOpenedChanged: if (!opened) reset()
   onQueryChanged: {
     reset();
     if (opened && chatID && query.trim()) debounce.restart();
@@ -48,8 +53,8 @@ Scope {
     loading = true; errorText = "";
     beeperData.request("search", {chatID: targetChat, query: text, cursor: page, direction: "before"}, (result, error) => {
       if (token !== generation || !opened || chatID !== targetChat) return;
-      loading = false;
       if (error || !result) {
+        loading = false;
         failedPage = older;
         errorText = "Search unavailable. Press Enter to retry.";
         navigateWhenReady = false; pendingIndex = -1; return;
@@ -58,42 +63,46 @@ Scope {
       const selectedID = currentMatch?.id;
       const rows = (result.items || []).filter(message => message.id && message.chatID === targetChat
         && !message.isDeleted && !message.isHidden && !beeperData.deletedMessageIDs?.[targetChat]?.[message.id]);
-      results = Format.mergeMessages(older ? results : [], rows).reverse();
-      index = selectedID ? results.findIndex(message => message.id === selectedID) : -1;
+      results = Format.mergeMessages(older ? results.slice().reverse() : [], rows).reverse();
+      index = selectedID ? results.findIndex(message => message.id === selectedID) : results.length ? 0 : -1;
       if (page) usedCursors = Object.assign({}, usedCursors, {[page]: true});
       cursor = result.oldestCursor || "";
       hasMore = !!result.hasMore && !!cursor && !usedCursors[cursor];
-      if (navigateWhenReady) {
-        if (pendingIndex < results.length) {
-          const next = Math.max(0, pendingIndex);
-          navigateWhenReady = false; pendingIndex = -1; select(next);
-        } else if (hasMore) Qt.callLater(() => { if (token === generation) search(true); });
-        else { navigateWhenReady = false; pendingIndex = -1; }
-      }
+      loading = false;
+      if (pendingIndex >= 0 && pendingIndex < results.length) select(pendingIndex, navigateWhenReady);
+      else if (hasMore && (!results.length || pendingIndex >= results.length))
+        Qt.callLater(() => { if (token === generation && (!results.length || pendingIndex >= results.length)) search(true); });
+      else { navigateWhenReady = false; pendingIndex = -1; }
     }, true);
   }
-  function select(next) {
+  function select(next, jump = true) {
     if (next < 0 || next >= results.length) return;
-    index = next; errorText = ""; matchRequested(results[index]);
+    navigateWhenReady = false; pendingIndex = -1;
+    index = next;
+    if (jump) { errorText = ""; matchRequested(currentMatch); }
   }
   function accept() {
     if (!query.trim()) return;
     if (errorText && failedPage && !loading) {
       navigateWhenReady = true; pendingIndex = results.length; search(true); return;
     }
-    if (currentMatch && !debounce.running && !loading) { select(index); return; }
-    navigateWhenReady = true; pendingIndex = 0;
-    if (results.length && !debounce.running && !loading) { navigateWhenReady = false; pendingIndex = -1; select(0); }
-    else if (!loading) search(hasMore && !!cursor);
+    if (currentMatch && pendingIndex < 0) { select(index); return; }
+    navigateWhenReady = true;
+    if (pendingIndex < 0) pendingIndex = 0;
+    if (!loading) search(hasMore && !!cursor);
   }
-  function move(delta) {
-    if (!opened || !query.trim() || loading) return;
-    if (!results.length || debounce.running) { accept(); return; }
+  function move(delta, jump = true) {
+    if (!opened || !query.trim()) return;
+    if (!results.length) {
+      if (jump) accept();
+      else if (!loading) search();
+      return;
+    }
     const next = index < 0 ? 0 : index + delta;
     if (next >= results.length && hasMore) {
-      navigateWhenReady = true; pendingIndex = results.length; search(true);
-    } else if (next < 0 && hasMore) select(0);
-    else select((next + results.length) % results.length);
+      navigateWhenReady = jump; pendingIndex = results.length; search(true);
+    } else if (next < 0 && hasMore) select(0, jump);
+    else select((next + results.length) % results.length, jump);
   }
   Timer { id: debounce; interval: 250; onTriggered: root.search() }
 }

@@ -489,6 +489,23 @@ ShellRoot {
       const bubblePoint = bubble.mapToItem(message, 0, 0);
       verify(avatar.x + avatar.width < bubblePoint.x);
     }
+    function test_plain_messages_only_build_painted_details_in_the_viewport() {
+      controls.visible = false;
+      message = create("BeeperMessage", {width: 350, renderMedia: false,
+        message: {id: "plain", senderName: "Camille", text: "Long text ".repeat(24)}});
+      message.forceMessageLayout();
+      const height = message.height;
+      verify(height > 0);
+      for (const name of ["beeperMessageShape", "beeperSenderAvatar", "beeperQuote", "beeperMessageReactions"])
+        compare(findChild(message, name), null);
+      message.renderMedia = true; message.forceMessageLayout();
+      verify(findChild(message, "beeperMessageShape") !== null);
+      verify(findChild(message, "beeperSenderAvatar") !== null);
+      compare(message.height, height);
+      message.renderMedia = false;
+      tryVerify(() => !findChild(message, "beeperMessageShape") && !findChild(message, "beeperSenderAvatar"));
+      compare(message.height, height);
+    }
     function test_timestamp_shares_the_sender_line_without_a_footer_data() {
       return [
         {tag: "received", outgoing: false, width: 800, scale: 1, status: ""},

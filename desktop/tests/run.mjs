@@ -77,7 +77,7 @@ try {
     for (const file of ['tst_CalendarPanel.qml', 'tst_KeyboardSheet.qml', 'tst_SystemPanel.qml', 'tst_UsagePanel.qml', 'tst_StoragePanel.qml', 'tst_NotificationInputGuard.qml'])
       await run('dbus-run-session', ['--config-file=' + busConfig, '--', testRunner, '-input', path.join(here, file)], env,
         /Totals: \d+ passed, 0 failed/);
-  } else console.log('SKIP plain Qt views: set QMLTESTRUNNER (available in the cpp development shell).');
+  } else console.log('SKIP plain Qt views: set QMLTESTRUNNER (available in the desktop development shell).');
 
   if (process.env.WAYLAND_DISPLAY) {
     // Compile only; this harness never creates the desktop services.

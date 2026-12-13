@@ -92,6 +92,37 @@ ShellRoot {
       stream(2, [store.message("a", "assistant", "Bon", {state: "generating"})], {generating: true});
       compare(store.messages[1].text, "Bonjour !"); verify(!store.generating);
     }
+    function test_hidden_history_skips_stream_chunks_and_resumes_with_the_same_delegate() {
+      function reply(text) {
+        return store.message("a", "assistant", text, {state: "generating", activity: text});
+      }
+      stream(1, [store.message("u", "user", "Question"), reply("A")], {generating: true});
+      const row = panel.itemFor(1);
+      panel.active = false;
+      panel.visible = false;
+      stream(2, [reply("AB")], {generating: true});
+      stream(3, [reply("ABC")], {generating: true});
+      compare(panel.messages[1].text, "ABC");
+      compare(row.message.text, "A");
+      panel.visible = true; panel.active = true;
+      compare(panel.itemFor(1), row);
+      compare(row.message.text, "ABC");
+      panel.compact = true;
+      stream(4, [reply("ABCD")], {generating: true});
+      compare(panel.compactText, "ABCD");
+      compare(row.message.text, "ABC");
+      stream(5, [store.message("a", "assistant", "Fini")]);
+      compare(row.message.text, "Fini");
+      panel.compact = false;
+      compare(panel.itemFor(1), row);
+    }
+    function test_changed_timestamp_reorders_a_reply() {
+      stream(1, [store.message("u", "user", "A"), store.message("a", "assistant", "B")]);
+      stream(2, [store.message("a", "assistant", "B2", {timestamp: "2026-11-11T10:00:00Z"})]);
+      compare(panel.messages.length, 2);
+      compare(panel.messages[0].text, "B2");
+      compare(panel.messages[1].text, "A");
+    }
     function test_enter_during_a_reply_queues_then_stops_and_sends() {
       store.draftText = "Première";
       keyClick(Qt.Key_Return);

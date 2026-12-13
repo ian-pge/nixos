@@ -39,10 +39,12 @@ ShellRoot {
     }
     function test_plain_urls_become_video_cards_in_message_order() {
       const original = "Regarde ces vidéos dans cet ordre\n\n\n" + fixture.firstUrl + "\n\n\net\n\n\n" + fixture.secondUrl;
-      show(original);
+      show(original, [], null, false);
       compare(message.plainBody, original, "Copy/edit keeps the exact original message");
       compare(message.linkedParts.map(part => part.kind), ["text", "link", "text", "link"]);
       const cards = descendants(message, "beeperMessageLink"); compare(cards.length, 2);
+      for (const card of cards) card.renderEnabled = false;
+      message.renderMedia = true;
       compare(cards[0].link.url, fixture.firstUrl); compare(cards[1].link.url, fixture.secondUrl);
       compare(findChild(cards[0], "beeperLinkTitle").text, "Vidéo YouTube");
       compare(findChild(cards[0], "beeperLinkAddress").text, "youtu.be/ABCDEFGHIJK");
@@ -55,14 +57,17 @@ ShellRoot {
       const liveID = Quickshell.env("BEEPER_TEST_YOUTUBE_ID"), id = liveID || "ABCDEFGHIJK";
       const url = "https://youtu.be/" + id + "?t=42";
       const canonical = "https://www.youtube.com/watch?v=" + id;
-      show(url, [{url: url}, {url: canonical, title: "Le titre de la vidéo"}], null, false);
+      // Only an explicitly provided video ID should contact YouTube.
+      show(url, [{url, img: liveID ? "" : fixture.localImage}, {url: canonical, title: "Le titre de la vidéo"}], null, false);
       message.renderMedia = true;
       const cards = descendants(message, "beeperMessageLink");
       compare(cards.length, 1);
       compare(findChild(cards[0], "beeperLinkTitle").text, "Le titre de la vidéo");
       const thumbnail = findChild(cards[0], "beeperLinkThumbnail");
-      compare(thumbnail.source.toString(), "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg");
-      if (liveID) tryCompare(thumbnail, "status", Image.Ready, 10000);
+      const poster = "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg";
+      compare(cards[0].link.poster, poster);
+      compare(thumbnail.source.toString(), liveID ? poster : fixture.localImage);
+      tryCompare(thumbnail, "status", Image.Ready, 10000);
       verify(thumbnail.width > 0); compare(thumbnail.height, thumbnail.width * 9 / 16);
       mouseClick(thumbnail); compare(fixture.opened, [url]);
       compare(fixture.format.messageLinks(message.message).map(link => link.url), [url]);
@@ -147,7 +152,7 @@ ShellRoot {
     }
     function test_metadata_title_is_used_without_a_duplicate_card_or_html() {
       const title = '<b>A useful video</b>';
-      show("Look " + fixture.firstUrl, [{url: fixture.firstUrl, title: title}]);
+      show("Look " + fixture.firstUrl, [{url: fixture.firstUrl, title, img: fixture.localImage}]);
       const cards = descendants(message, "beeperMessageLink"); compare(cards.length, 1);
       const label = findChild(cards[0], "beeperLinkTitle");
       compare(label.text, title); compare(label.textFormat, Text.PlainText);
@@ -169,7 +174,7 @@ ShellRoot {
       compare(fixture.opened.length, 0);
     }
     function test_prose_around_cards_stays_selectable() {
-      show("Bonjour tout le monde\n" + fixture.firstUrl);
+      show("Bonjour tout le monde\n" + fixture.firstUrl, [{url: fixture.firstUrl, img: fixture.localImage}]);
       const paragraph = findChild(message, "beeperLinkParagraph"); mouseMove(paragraph, 4, 4);
       tryVerify(() => findChild(paragraph, "beeperMessageTextSelection") !== null);
       const selection = findChild(paragraph, "beeperMessageTextSelection");
@@ -186,7 +191,7 @@ ShellRoot {
       compare(message.preferredContentWidth, width); compare(message.height, height);
     }
     function test_cards_fit_received_and_sent_messages_at_different_widths() {
-      show(fixture.firstUrl, [{url: fixture.firstUrl, title: "A long video title that should wrap inside the card without stretching the conversation"}]);
+      show(fixture.firstUrl, [{url: fixture.firstUrl, img: fixture.localImage, title: "A long video title that should wrap inside the card without stretching the conversation"}]);
       for (const outgoing of [false, true]) for (const width of [850, 360, 260]) for (const scale of [1, 1.8]) {
         message.textScale = scale;
         message.message = Object.assign({}, message.message, {isSender: outgoing}); message.width = width; wait(20);
@@ -198,7 +203,8 @@ ShellRoot {
     function test_z_capture() {
       const path = Quickshell.env("BEEPER_LINK_SCREENSHOT"); if (!path) return;
       show("Regarde ces vidéos dans cet ordre\n\n\n" + fixture.firstUrl + "\n\n\net\n\n" + fixture.secondUrl,
-        [{url: fixture.firstUrl, title: "Le futur des mathématiques"}, {url: fixture.secondUrl, title: "Comprendre le rétro-engineering"}]);
+        [{url: fixture.firstUrl, img: fixture.localImage, title: "Le futur des mathématiques"},
+         {url: fixture.secondUrl, img: fixture.localImage, title: "Comprendre le rétro-engineering"}]);
       let captured = false;
       verify(window.contentItem.grabToImage(result => { verify(result.saveToFile(path)); captured = true; }));
       tryVerify(() => captured);

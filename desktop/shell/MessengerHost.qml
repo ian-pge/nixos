@@ -3,8 +3,7 @@ import Quickshell.Hyprland
 import "../features/messenger"
 import "../ui"
 
-// Per-monitor shell adapter: shared layer-surface focus, placement, animation
-// and animation. Dictation feedback and notifications belong to the top bar.
+// Per-monitor focus, placement and animation.
 Item {
   id: root
   required property var controller

@@ -124,7 +124,7 @@ Popup {
         }
         Repeater {
           id: emojiCells
-          model: emojiGrid.columns * (Math.ceil(root.height / emojiGrid.cellHeight) + 2)
+          model: root.catalogLoaded ? emojiGrid.columns * (Math.ceil(root.height / emojiGrid.cellHeight) + 2) : 0
           delegate: Rectangle {
             id: emojiButton
             required property int index

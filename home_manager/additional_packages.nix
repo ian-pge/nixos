@@ -11,6 +11,9 @@
     texliveFull
     texlab
     texpresso
+    typst
+    # tinymist comes with typster (home_manager/zed), whose `tinymist`
+    # relays to the real one.
 
     # zed-editor
     mermaid-cli

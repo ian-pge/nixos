@@ -8,7 +8,7 @@ Item {
   property string heading: ""
   property string metric: "cpu"
   property string emptyText: "Mesure en cours…"
-  readonly property var entries: Array.isArray(rows) ? rows.slice(0, 5) : []
+  readonly property var entries: Array.isArray(rows) ? (rows.length > 5 ? rows.slice(0, 5) : rows) : []
   readonly property color accent: Theme.sideSystem
   implicitHeight: 24 + Math.max(1, entries.length) * 20
   height: implicitHeight
@@ -40,23 +40,23 @@ Item {
     text: root.rows === null ? root.emptyText : "Aucun processus"
   }
   Repeater {
-    model: root.entries
+    model: root.entries.length
     delegate: Item {
       id: row
       required property int index
-      required property var modelData
+      readonly property var entry: root.entries[index] ?? null
       objectName: "processRow" + index
       y: 24 + index * 20; width: root.width; height: 20
       Label {
         objectName: "processName"
         width: Math.max(0, pidLabel.x - 8); height: parent.height
-        text: row.modelData.name; color: Theme.foreground
+        text: row.entry?.name ?? ""; color: Theme.foreground
       }
       Label {
         id: pidLabel
         objectName: "processPid"
         x: Math.max(0, reading.x - width - 8); width: 52; height: parent.height
-        text: row.modelData.pid; font.pixelSize: 9
+        text: row.entry?.pid ?? ""; font.pixelSize: 9
         horizontalAlignment: Text.AlignRight
       }
       Label {
@@ -65,9 +65,9 @@ Item {
         anchors.right: parent.right
         width: root.metric === "gpu" ? 122 : 72; height: parent.height
         horizontalAlignment: Text.AlignRight; color: root.accent
-        text: root.metric === "memory" || root.metric === "vram" ? root.bytes(row.modelData.memoryBytes)
-          : root.metric === "gpu" ? root.percent(row.modelData.usage) + " · " + root.bytes(row.modelData.memoryBytes)
-          : root.percent(row.modelData.usage)
+        text: root.metric === "memory" || root.metric === "vram" ? root.bytes(row.entry?.memoryBytes)
+          : root.metric === "gpu" ? root.percent(row.entry?.usage) + " · " + root.bytes(row.entry?.memoryBytes)
+          : root.percent(row.entry?.usage)
       }
     }
   }

@@ -172,6 +172,46 @@ ShellRoot {
       verify(!fixture.format.supports({capabilities: {edit: 2, editMaxAge: 1}}, "edit", {timestamp: "2020-01-01T00:00:00Z"}));
       compare(fixture.format.links({links: [{url: "javascript:alert(1)"}, {url: "https://example.test"}]}).length, 1);
     }
+    function test_search_excerpt_marks_each_term_and_preserves_original_accents() {
+      const message = {text: "<b>ignored</b>", plainText: "  Café\n\tchez    Léa et CAFE\u0301 🐈 "};
+      compare(fixture.format.searchExcerpt(message, "lea cafe 🐈"),
+        "<b>Café</b> chez <b>Léa</b> et <b>CAFE\u0301</b> <b>🐈</b>");
+      compare(fixture.format.searchExcerpt({text: "Banana + a+b"}, "ana nan a+b"), "B<b>anana</b> + <b>a+b</b>");
+    }
+    function test_search_excerpt_uses_the_first_match_and_keeps_complete_characters() {
+      const message = {text: "Avant ".repeat(45) + "Cible et cible " + "après ".repeat(45)};
+      const excerpt = fixture.format.searchExcerpt(message, "cible", 40);
+      verify(excerpt.startsWith("…") && excerpt.endsWith("…"));
+      verify(excerpt.includes("<b>Cible</b> et <b>cible</b>"));
+      verify(excerpt.replace(/<\/?b>/g, "").length <= 40);
+      for (const text of ["🐈".repeat(12), "e\u0301".repeat(12)]) {
+        const cut = fixture.format.searchExcerpt({text}, "absent", 11);
+        compare(cut, text.slice(0, 8) + "…");
+      }
+    }
+    function test_search_excerpt_escapes_text_before_adding_bold_tags() {
+      const source = '<img src="x"> & <b>Card</b>';
+      compare(fixture.format.searchExcerpt({text: source}, "img & card"),
+        '&lt;<b>img</b> src=&quot;x&quot;&gt; <b>&amp;</b> &lt;b&gt;<b>Card</b>&lt;/b&gt;');
+      compare(fixture.format.searchExcerpt({text: "<b>"}, "<b>"), "<b>&lt;b&gt;</b>");
+    }
+    function test_search_excerpt_styled_text_renders_punctuation_literally() {
+      const source = 'L\'été & "l’hiver" <b>ici</b>';
+      const label = Qt.createQmlObject('import QtQuick; Text { textFormat: Text.PlainText }', fixture);
+      try {
+        label.text = source;
+        const width = label.implicitWidth;
+        label.textFormat = Text.StyledText;
+        label.text = fixture.format.searchExcerpt({text: source}, "absent");
+        fuzzyCompare(label.implicitWidth, width, 0.1);
+      } finally { label.destroy(); }
+    }
+    function test_search_excerpt_describes_captionless_media() {
+      compare(fixture.format.searchExcerpt({attachments: [{type: "img"}]}, "photo"), "<b>Photo</b>");
+      compare(fixture.format.searchExcerpt({type: "VOICE"}, ""), "Voice message");
+      compare(fixture.format.searchExcerpt({attachments: [{fileName: "Été & <test>.pdf"}]}, "ete"),
+        "<b>Été</b> &amp; &lt;test&gt;.pdf");
+    }
     function test_links_merge_metadata_and_plain_text_without_duplicates() {
       const links = fixture.format.messageLinks({
         links: [{url: "https://example.test/page", title: "Page title"}, {url: "https://example.test/page"}, {url: "file:///tmp/private"}],

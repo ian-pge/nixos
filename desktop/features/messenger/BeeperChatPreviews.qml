@@ -14,41 +14,57 @@ Scope {
   property bool busy: false
   property int generation: 0
   property int serial: 0
+  property real nextExpiry: Infinity
+
+  function refreshExpired() {
+    if (Date.now() >= nextExpiry) Qt.callLater(schedule);
+  }
 
   function invalidate(chatID) {
+    const id = JSON.stringify(chatID);
+    if (!entries[id]) { refreshExpired(); return; }
     const copy = Object.assign({}, entries);
-    delete copy[JSON.stringify(chatID)];
+    delete copy[id];
     entries = copy;
     Qt.callLater(schedule);
   }
 
   function schedule() {
     if (!active) return;
-    const next = {}, pending = [];
+    const next = {}, pending = [], now = Date.now();
+    let expiry = Infinity, retained = 0;
     for (const chat of chats) {
       if (!chat.preview?.id || Format.activityBody(chat.preview)) continue;
       const id = JSON.stringify(chat.id), key = Format.previewKey(chat), previous = entries[id];
-      if (previous?.key === key && (previous.pending || Date.now() - previous.updated < (previous.failed ? 5000 : 60000))) {
+      if (previous?.key === key && (previous.pending || now < previous.expires)) {
+        if (!previous.pending) expiry = Math.min(expiry, previous.expires);
+        ++retained;
         next[id] = previous;
         continue;
       }
       next[id] = {key: key, pending: true, version: ++serial};
       pending.push({chatID: chat.id, key: key, version: serial});
     }
+    nextExpiry = expiry;
+    if (!pending.length && retained === Object.keys(entries).length) return;
     entries = next;
-    queue = queue.filter(job => entries[JSON.stringify(job.chatID)]?.version === job.version).concat(pending);
+    queue = queue.filter(job => next[JSON.stringify(job.chatID)]?.version === job.version).concat(pending);
     processNext();
   }
   function processNext() {
     if (!active || busy || !queue.length) return;
-    const job = queue[0], id = JSON.stringify(job.chatID), requestGeneration = generation;
-    queue = queue.slice(1); busy = true;
+    const job = queue.shift(), id = JSON.stringify(job.chatID), requestGeneration = generation;
+    busy = true;
     let pages = 0, lookups = 0;
     const cursors = [], messagesByID = Object.create(null);
     function valid() { return active && requestGeneration === generation && entries[id]?.version === job.version; }
     function finish(message, failed = false) {
       if (requestGeneration !== generation) return;
-      if (valid()) entries = Object.assign({}, entries, {[id]: {key: job.key, message: message, pending: false, failed: failed, updated: Date.now()}});
+      if (valid()) {
+        const expires = Date.now() + (failed ? 5000 : 60000);
+        nextExpiry = Math.min(nextExpiry, expires);
+        entries = Object.assign({}, entries, {[id]: {key: job.key, message, pending: false, expires}});
+      }
       busy = false; Qt.callLater(processNext);
     }
     function scan(items, index, page) {
@@ -101,7 +117,7 @@ Scope {
   }
   onChatsChanged: Qt.callLater(schedule)
   onActiveChanged: {
-    ++generation; busy = false; queue = []; entries = ({});
+    ++generation; busy = false; queue = []; entries = ({}); nextExpiry = Infinity;
     if (active) Qt.callLater(schedule);
   }
   Component.onCompleted: Qt.callLater(schedule)

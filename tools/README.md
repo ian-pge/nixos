@@ -16,6 +16,7 @@ Google Health with explicit OAuth consent; the phone itself stays local.
 | --- | --- | --- |
 | `battery-relay/receiver/` | `battery-relay.nix` | Unpaired BLE phone/Fitbit battery receiver |
 | `hyprlock-age/` | `hyprlock-age.nix` | Fractional age for Hyprlock |
+| [`typster/`](typster/README.md) | `typster.nix` | Live preview of the Typst documents edited in Zed, with notes anchored in the source and an MCP server (GPUI, Typst) |
 | `vim-navigation/` | `vim-navigation.nix` | Chrome extension: Vim-style keyboard navigation (hints, scrolling, history, URL) |
 | `quickshell/update/` | `quickshell/update.nix` | Update checker, installer, closure diff and privileged activator |
 | `quickshell/brightness/` | `quickshell/brightness.nix` | Internal backlight and external DDC/CI brightness |
@@ -54,7 +55,12 @@ cargo test --manifest-path tools/quickshell/brightness/Cargo.toml
 cargo test --manifest-path tools/quickshell/system-stats/Cargo.toml
 cargo test --manifest-path tools/quickshell/gpu-monitor/Cargo.toml
 cargo test --manifest-path tools/quickshell/weather/Cargo.toml
+cargo test --manifest-path tools/typster/Cargo.toml
 ```
+
+typster uses GPUI, which follows the latest stable Rust, so the shell and its
+recipe use nixpkgs' newer `rustPackages_1_100` toolchain (the one Zed is built
+with).
 
 The system and GPU collectors share the central panel's demand-driven stdin
 protocol: process top fives are collected every two seconds only while the
@@ -97,23 +103,8 @@ Nix store. When dependencies change, set `vendorHash` in the Nix recipe to
 `lib.fakeHash`, build once, then replace it with the dependency hash reported
 by Nix. Home Manager launches one persistent
 backend through Quickshell; hiding the messenger does not stop notifications.
-For a local design review without Beeper, credentials, or a desktop rebuild,
-run `nix run .#quickshellBeeperPreview`. The preview uses the same QML components
-with fictional conversations and has no backend process.
-
-The messenger QML graph can also be compiled against a real Wayland backend
-without changing the desktop or connecting to Beeper:
-
-```sh
-node desktop/tests/messenger-wayland_test.mjs /path/to/packaged/quickshell
-```
-
-Run this from the repository root with Node.js, Hyprland and D-Bus available
-(the `cpp` development shell supplies Node.js and Hyprland). The Quickshell
-executable must include the configured Qt Multimedia and Liquid Glass imports.
-The harness starts a minimal nested compositor and a private bus without desktop
-service activation, compiles the actual bar graph, then removes its temporary
-session. It does not load a compositor plugin or instantiate the messenger.
+See the [desktop test guide](../desktop/README.md#build-preview-and-test)
+for the fictional Beeper preview, private D-Bus tests and nested Wayland runs.
 
 Additional regression harnesses, after Cargo has built the update binaries:
 
@@ -125,8 +116,3 @@ bash tools/quickshell/nix-cleaner/clean-installer_test.sh
 The harnesses need Bash, jq, coreutils and grep. The cleaner also uses
 util-linux and the current NixOS system's `run0` path for validation, without
 invoking it. Tests use isolated files and fake commands.
-
-The [glass shape viewer](liquid-glass/viewer/README.md) has a separate
-`nix develop .#threejs` environment (Node.js/npm), alongside the `cpp` shell
-used by the compositor plugin. Its Three.js/Vite dependencies are project-local
-and locked with npm. It is a local browser tool, not installed into the system.

@@ -21,15 +21,11 @@ Scope {
   readonly property bool recording: state === "recording" || state === "streaming"
   readonly property bool transcribing: state === "transcribing"
   readonly property bool statusConnected: statusProcess.running
-  property int frameIndex: 0
-  readonly property var frames: ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
-  readonly property string brailleFrame: frames[frameIndex]
   onRecordingChanged: {
     spectrumRestart.stop();
     spectrumProcess.running = enabled && recording;
     resetAudio();
   }
-  onTranscribingChanged: frameIndex = 0
   onEnabledChanged: {
     statusRestart.stop(); audioRestart.stop(); spectrumRestart.stop();
     statusProcess.running = enabled; audioProcess.running = enabled;
@@ -140,5 +136,4 @@ Scope {
   Timer { id: spectrumRestart; interval: root.spectrumRestartDelay; onTriggered: if (root.enabled && root.recording) spectrumProcess.running = true }
   Timer { id: spectrumExpiry; interval: 250; onTriggered: root.spectrumLevels = [] }
   Timer { id: audioExpiry; interval: 250; onTriggered: root.resetAudio() }
-  Timer { interval: 80; repeat: true; running: root.enabled && root.transcribing; onTriggered: root.frameIndex = (root.frameIndex + 1) % root.frames.length }
 }

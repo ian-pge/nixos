@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Layouts
 import "../../ui"
 import "../../ui/Theme.js" as Theme
 import "./BeeperFormat.js" as Format
@@ -29,13 +28,13 @@ Item {
   readonly property var linkedParts: Format.messageParts(message)
   readonly property bool hasLinkCards: linkedParts.length > 0
   property var linkOpener: url => Qt.openUrlExternally(url)
-  readonly property string highlightedBody: renderMedia ? Format.highlightText(plainBody, searchQuery, Theme.yellow, Theme.background) : ""
+  readonly property string highlightedBody: renderMedia && !hasLinkCards && searchQuery
+    ? Format.highlightText(plainBody, searchQuery, Theme.yellow, Theme.background) : ""
   readonly property bool outgoing: !!message.isSender
   readonly property var sender: Format.senderProfile(message, beeperData?.currentChat, beeperData?.accounts)
   readonly property var readers: beeperData?.readReceiptReaders?.[message.id]
     ?? Format.messageReaders(message, beeperData?.currentChat, beeperData?.accounts)
   readonly property string readReceipt: Format.readersLabel(readers)
-  readonly property var reactionPeople: Format.messageReactions(message, beeperData?.currentChat, beeperData?.accounts)
   readonly property bool groupMessage: beeperData?.currentChat?.type === "group"
   readonly property color senderColor: groupMessage
     ? (beeperData.senderColors[Format.senderKey(message)] || Theme.sideApplications)
@@ -45,13 +44,13 @@ Item {
   readonly property real preferredContentWidth: {
     // History measures delegates while hidden. Effective visibility must not
     // change text wrapping (and therefore move the viewport on reveal).
-    let widest = Math.max(!root.hasLinkCards ? body.implicitWidth : 0, linkedBody.item?.implicitWidth || 0, metadata.implicitWidth, reactions.totalWidth,
-      root.message.linkedMessageID ? replyQuote.implicitWidth : 0);
+    let widest = Math.max(root.hasLinkCards ? linkedBody.item?.implicitWidth || 0 : body.implicitWidth,
+      metadata.implicitWidth, reactions.item?.totalWidth || 0, replyQuote.item?.implicitWidth || 0);
+    if (!attachmentModel.active) return widest;
     // Use intrinsic sizes, never the width assigned by this bubble. children
     // also tracks Repeater insertions/removals and late image dimensions.
     for (const child of bubble.children) {
-      if (child.objectName === "beeperMedia" || child.objectName === "beeperMessageLink")
-        widest = Math.max(widest, child.implicitWidth);
+      if (child.objectName === "beeperMedia") widest = Math.max(widest, child.implicitWidth);
     }
     return widest;
   }
@@ -84,21 +83,26 @@ Item {
     duration: 140; easing.type: Easing.OutCubic
   }
   function forceMessageLayout() {
-    replyQuote.forceLayout(); metadata.forceLayout(); reactions.forceLayout(); bubble.forceLayout(); readerAvatars.forceLayout(); contents.forceLayout();
+    replyQuote.item?.forceLayout(); metadata.forceLayout(); reactions.item?.forceLayout();
+    bubble.forceLayout(); readerAvatars.forceLayout(); contents.forceLayout();
   }
   implicitHeight: contents.implicitHeight + 4
   FontMetrics { id: collapsedMetrics; font: body.font }
   MouseArea { anchors.fill: parent; acceptedButtons: Qt.LeftButton; onClicked: root.selectedRequested() }
-  BeeperAvatar {
+  // Only painted rows need a photo or a shape. Reserve the same space while
+  // measuring the rest of the history to keep the scroll position exact.
+  Loader {
     id: avatar
-    objectName: "beeperSenderAvatar"
-    visible: !root.outgoing
-    diameter: 40; width: diameter; height: diameter
+    active: !root.outgoing && root.renderMedia
+    width: 40; height: width
     x: 8
     y: contents.y + messageSurface.height - height
-    chat: root.sender
-    accent: root.senderColor
-    imageEnabled: visible && root.renderMedia
+    sourceComponent: BeeperAvatar {
+      objectName: "beeperSenderAvatar"
+      diameter: 40
+      chat: root.sender
+      accent: root.senderColor
+    }
   }
   Column {
     id: contents
@@ -113,12 +117,14 @@ Item {
       width: Math.min(parent.width, Math.max(110, root.preferredContentWidth + 28))
       height: bubble.implicitHeight + 12
       anchors.right: root.outgoing ? parent.right : undefined
-      MessageBubbleShape {
-        objectName: "beeperMessageShape"
-        visible: root.renderMedia
+      Loader {
         anchors.fill: parent
-        outgoing: root.outgoing
-        fillColor: root.bubbleColor
+        active: root.renderMedia
+        sourceComponent: MessageBubbleShape {
+          objectName: "beeperMessageShape"
+          outgoing: root.outgoing
+          fillColor: root.bubbleColor
+        }
       }
       Column {
         id: bubble
@@ -169,13 +175,16 @@ Item {
             }
           }
         }
-        BeeperQuote {
+        Loader {
           id: replyQuote
           width: parent.width
-          beeperData: root.beeperData
-          messageID: root.message.linkedMessageID || ""
-          active: root.playbackEnabled && root.renderMedia
-          textScale: root.textScale
+          active: !!root.message.linkedMessageID
+          sourceComponent: BeeperQuote {
+            beeperData: root.beeperData
+            messageID: root.message.linkedMessageID || ""
+            active: root.playbackEnabled && root.renderMedia
+            textScale: root.textScale
+          }
         }
         Text {
           id: body
@@ -255,16 +264,20 @@ Item {
             onCopyRequested: url => root.copyLinkRequested(url)
           }
         }
-        Repeater {
-          id: attachments
-          // Read receipts/reactions replace the message snapshot, not its
-          // unchanged media. Keep those delegates and their decoders alive.
-          model: KeyedListModel {
+        Loader {
+          id: attachmentModel
+          active: !!root.message.attachments?.length
+          sourceComponent: KeyedListModel {
             rows: (root.message.attachments || []).map((attachment, index) => ({
               id: JSON.stringify([attachment.id || Format.attachmentSource(attachment), index]),
               attachment: attachment
             }))
           }
+        }
+        Repeater {
+          id: attachments
+          // Keep the same decoders when only reactions or receipts change.
+          model: attachmentModel.item
           BeeperMedia {
             required property var row
             required property int index
@@ -278,17 +291,19 @@ Item {
             onPreviewRequested: (attachment, sourceItem) => root.previewRequested(attachment, sourceItem)
           }
         }
-        BeeperReactions {
+        Loader {
           id: reactions
-          visible: count > 0
+          active: !!root.message.reactions?.length
           width: parent.width
-          people: root.reactionPeople
-          messageIdentity: JSON.stringify([root.message.chatID || root.beeperData?.currentChatID || "", root.message.id])
-          renderMedia: root.renderMedia
-          outgoing: root.outgoing
-          textScale: root.textScale
-          networkAccent: root.networkAccent
-          lineHeight: tallestChip
+          sourceComponent: BeeperReactions {
+            people: Format.messageReactions(root.message, root.beeperData?.currentChat, root.beeperData?.accounts)
+            messageIdentity: JSON.stringify([root.message.chatID || root.beeperData?.currentChatID || "", root.message.id])
+            renderMedia: root.renderMedia
+            outgoing: root.outgoing
+            textScale: root.textScale
+            networkAccent: root.networkAccent
+            lineHeight: tallestChip
+          }
         }
       }
       Rectangle {

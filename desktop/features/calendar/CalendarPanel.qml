@@ -181,7 +181,6 @@ FocusScope {
             radius: 8
             selected: isSelected
             accent: Theme.calendarSelected
-            solid: true
             idleColor: isToday ? Theme.sideWeather : "transparent"
             Text {
               objectName: "dayNumber"

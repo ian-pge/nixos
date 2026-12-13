@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"io"
 	"strconv"
 	"strings"
@@ -12,6 +11,9 @@ import (
 // Notifications never execute markup. Keep the original API text and provide an
 // additional plainText field for native labels and previews.
 func plainText(raw string) string {
+	if !strings.ContainsAny(raw, "<&\r\x00") {
+		return strings.TrimSpace(raw)
+	}
 	z := html.NewTokenizer(strings.NewReader(raw))
 	var out strings.Builder
 	// Native labels need explicit markers: removing <li> alone loses the list.
@@ -140,33 +142,20 @@ func listNumber(token html.Token, attribute string, fallback int) int {
 	return fallback
 }
 
-func withPlainText(raw json.RawMessage) json.RawMessage {
-	var data any
-	if json.Unmarshal(raw, &data) != nil {
-		return raw
-	}
-	var visit func(any)
-	visit = func(v any) {
-		switch value := v.(type) {
-		case map[string]any:
-			if text, ok := value["text"].(string); ok {
-				value["plainText"] = plainText(text)
-			}
-			for key, child := range value {
-				if key != "plainText" {
-					visit(child)
-				}
-			}
-		case []any:
-			for _, child := range value {
-				visit(child)
+func addPlainText(v any) {
+	switch value := v.(type) {
+	case map[string]any:
+		if text, ok := value["text"].(string); ok {
+			value["plainText"] = plainText(text)
+		}
+		for key, child := range value {
+			if key != "plainText" {
+				addPlainText(child)
 			}
 		}
+	case []any:
+		for _, child := range value {
+			addPlainText(child)
+		}
 	}
-	visit(data)
-	result, err := json.Marshal(data)
-	if err != nil {
-		return raw
-	}
-	return result
 }

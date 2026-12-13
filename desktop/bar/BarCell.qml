@@ -2,7 +2,7 @@ import QtQuick
 import "../ui"
 import "../ui/Theme.js" as Theme
 
-// A stable hit area inside a shared block. Only the block owns the glass.
+// A stable hit area inside a shared block.
 Item {
   id: root
   property string text: ""

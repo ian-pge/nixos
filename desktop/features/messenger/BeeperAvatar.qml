@@ -13,7 +13,7 @@ Item {
   property bool accentBackground: false
   property bool connectionProblem: false
   readonly property string avatarSource: Format.chatAvatarSource(chat)
-  readonly property var network: Format.networkBadge(chat?.network)
+  readonly property var network: badge.service
   property color accent: [Theme.sideApplications, Theme.sideSystem, Theme.pink, Theme.sideDate][Format.stableHash(chat?.id || Format.chatTitle(chat)) % 4]
   readonly property color effectiveAccent: connectionProblem ? Theme.error : accent
   readonly property bool imageReady: photo.status === Image.Ready
@@ -53,6 +53,7 @@ Item {
   }
 
   BeeperNetworkBadge {
+    id: badge
     width: Math.round(root.diameter * 0.42)
     network: String(root.chat?.network || "")
     connectionProblem: root.connectionProblem

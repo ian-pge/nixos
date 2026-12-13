@@ -116,7 +116,7 @@ ShellRoot {
     if (!host) { console.error("MessengerHost did not instantiate"); Qt.exit(1); return; }
     host.returnFocusRequested.connect(() => { if (fixture.selectorOpen) selector.forceActiveFocus(); });
     const bubble = host.children.find(item => item.objectName === "beeperBubble");
-    bubble.animate = false; bubble.glassEnabled = false;
+    bubble.animate = false;
     panel = bubble.contentItem.children.find(item => typeof item.focusNavigation === "function");
     for (const object of host.data) {
       if (object.toString().includes("HyprlandFocusGrab")) grab = object;

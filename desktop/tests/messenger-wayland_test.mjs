@@ -113,7 +113,7 @@ async function stop(child) {
 try {
   await mkdir(env.XDG_CACHE_HOME, {recursive: true});
   await mkdir(env.XDG_STATE_HOME, {recursive: true});
-  let compositorConfig = path.resolve(here, "../../tools/liquid-glass/tests/hyprland.lua");
+  let compositorConfig = path.join(here, "fixtures/hyprland.lua");
   if (testHost) {
     const baseConfig = await readFile(compositorConfig, "utf8");
     compositorConfig = path.join(runtime, "hyprland-photo.lua");
@@ -135,7 +135,7 @@ try {
     } catch { return false; }
   }, "nested compositor readiness");
   if ((testDesktop || testHost) && process.env.QS_TEST_FLOAT === "1") {
-    // Stabilize OUR temporary compositor window only, as in the glass tests.
+    // Resize only the temporary compositor window.
     // This opt-in avoids testing a full-screen veil on a tiled, narrow viewport.
     const width = Number(env.QS_BAR_SCREEN_WIDTH || 1600);
     assert.ok(Number.isInteger(width) && width >= 800 && width <= 8192);
@@ -154,10 +154,6 @@ try {
     await delay(700);
   }
   assert.equal((await exec("hyprctl", ["configerrors"], {env, timeout: 2000})).stdout.trim(), "", "Nested compositor configuration must be valid");
-  if (env.QS_TEST_GLASS_PLUGIN) {
-    const loaded = await exec("hyprctl", ["plugin", "load", env.QS_TEST_GLASS_PLUGIN], {env, timeout: 5000});
-    assert.match(loaded.stdout, /ok/i, "Load Liquid Glass only into this private compositor");
-  }
   const testFile = renderAvatar ? "./tst_BeeperAvatar.qml" : renderBubble ? "./tst_BeeperBubble.qml" : renderMedia ? "./tst_BeeperMedia.qml"
     : testVideo ? "./tst_BeeperVideo.qml" : testDrawing ? "./tst_BeeperImageEditor.qml" : testLinks ? "./tst_BeeperLinks.qml"
     : testUnread ? "./tst_BeeperUnreadOrder.qml"

@@ -40,13 +40,11 @@ sudo nixos-rebuild switch --flake /etc/nixos
 
 ## Development environments
 
-From this repository, enter `nix develop .#rust`, `nix develop .#cpp`,
-`nix develop .#go`, `nix develop .#android`, or `nix develop .#threejs`. The Go shell provides Go,
-gopls, Delve and golangci-lint; each Go project keeps its own `go.mod` and
-`go.sum`. The Three.js shell provides Node.js/npm; browser
-dependencies are local to each project's lockfile, never installed globally.
-The [glass shape viewer](tools/liquid-glass/viewer/README.md) uses this shell
-and has its own `.envrc`. No NixOS rebuild is needed for these environments.
+From this repository, enter `nix develop .#rust`, `nix develop .#go`,
+`nix develop .#android`, or `nix develop .#desktop` for the
+[Quickshell tests](desktop/README.md#build-preview-and-test).
+The Go shell provides Go, gopls, Delve and golangci-lint. Each Go project
+keeps its own `go.mod` and `go.sum`.
 
 The Android shell provides JDK 17, SDK platform 36, build tools 35.0.0, ADB
 and Gradle without Android Studio, an emulator or an NDK. SDK license acceptance

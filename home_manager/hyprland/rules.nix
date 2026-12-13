@@ -20,6 +20,12 @@ in {
       workspace = "special:Chat silent";
       no_initial_focus = true;
     }
+    {
+      # The Typst preview opens by itself next to Zed, when a Typst file is
+      # opened there: the keyboard stays in Zed.
+      match.class = "^(typster)$";
+      no_initial_focus = true;
+    }
     (pwaWindowRule "Chat" pwaAppIds.whatsapp)
     (pwaWindowRule "Chat" pwaAppIds.mattermost)
     (pwaWindowRule "Chat" pwaAppIds.mattermostAlternate)

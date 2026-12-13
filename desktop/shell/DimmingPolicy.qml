@@ -6,12 +6,10 @@ QtObject {
   property string centralMode: "workspaces"
   property bool chatOpen: false
   property bool specialWorkspaceOpen: false
-  property bool opaqueTheme: true
 
   readonly property bool centralRequestsDimming:
     !["workspaces", "volume", "brightness", "notification", "dictation", "media"].includes(centralMode)
   readonly property bool requested: specialWorkspaceOpen || chatOpen || centralRequestsDimming
   readonly property bool compositorOwnsBackdrop: specialWorkspaceOpen
-  readonly property bool shellSuppressed: !opaqueTheme || compositorOwnsBackdrop
-  readonly property bool shellBackdropWanted: requested && !shellSuppressed
+  readonly property bool shellBackdropWanted: requested && !compositorOwnsBackdrop
 }

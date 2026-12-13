@@ -73,6 +73,18 @@ ShellRoot {
       model.chats = [Object.assign({}, original)]; wait(0);
       compare(model.requests.length, 0); compare(preview(), "Alice: Reacted ❤️ to your message");
     }
+    function test_unchanged_catalogue_reuses_previews_and_retries_expired_entries() {
+      model.chats = [chat()]; respond("messages", null, {message: "Temporary failure"});
+      const cached = resolver.entries;
+      resolver.invalidate("unrelated");
+      model.chats = model.chats.slice(); wait(0);
+      verify(resolver.entries === cached); compare(model.requests.length, 0);
+      cached[JSON.stringify("chat")].expires = 0;
+      resolver.nextExpiry = 0;
+      resolver.refreshExpired();
+      respond("messages", {items: [message("ok", 1, {text: "Recovered"})]});
+      compare(preview(), "Recovered");
+    }
     function test_reaction_target_can_be_outside_the_loaded_page() {
       model.chats = [chat()]; respond("messages", {items: [reaction()]});
       compare(model.requests[0].params.messageID, "parent");

@@ -6,7 +6,10 @@ function isChatUnread(chat) { return !!chat && (chat.unreadCount > 0 || chat.isM
 function orderChats(chats, unreadFirst) {
   // Stable partition of the view only: keep Beeper's order within each group
   // and leave its source list intact for the return to normal ordering.
-  return unreadFirst ? chats.filter(isChatUnread).concat(chats.filter(chat => !isChatUnread(chat))) : chats;
+  if (!unreadFirst) return chats;
+  const unread = [], read = [];
+  for (const chat of chats) (isChatUnread(chat) ? unread : read).push(chat);
+  return unread.concat(read);
 }
 // Beeper owns priority; unread markers and incoming activity do not change it.
 function isChatInInbox(chat) { return !!chat && !chat.isLowPriority; }
@@ -132,9 +135,12 @@ function isShelbyCollapseChat(chat) { return !!chat && chatTitle(chat).trim().to
 function isShelby(profile) { return /(^|\s)shelby(\s|$)/i.test(String(profile?.title || "")); }
 function senderProfile(message, chat, accounts) {
   const people = chat?.participants?.items || [];
-  const account = (accounts || []).find(account => (account.id || account.accountID) === (message.accountID || chat?.accountID));
-  const person = (message.senderID ? people.find(person => person.id === message.senderID) : null)
-    || (message.isSender ? people.find(person => person.isSelf === true) || account?.user : null);
+  let person = message.senderID ? people.find(person => person.id === message.senderID) : null;
+  if (!person && message.isSender) {
+    const accountID = message.accountID || chat?.accountID;
+    person = people.find(person => person.isSelf === true)
+      || (accounts || []).find(account => (account.id || account.accountID) === accountID)?.user;
+  }
   return {
     id: senderKey(message),
     title: message.isSender ? "You" : message.senderName || person?.fullName || person?.displayName || "Contact",
@@ -178,7 +184,6 @@ function messageReaders(message, chat, accounts) {
   // Public API `seen`: boolean, ISO timestamp, or participant ID -> either.
   // Delivery success and our own unread marker do not identify any readers.
   const seen = message?.seen;
-  const people = chat?.participants?.items || [];
   if (seen && typeof seen === "object" && !Array.isArray(seen)) {
     const readers = [];
     for (const id of Object.keys(seen)) {
@@ -190,9 +195,11 @@ function messageReaders(message, chat, accounts) {
   }
   if (!hasReadReceipt(seen) || !message.isSender) return emptyReaders;
   if (chat?.type === "single") {
-    const contact = people.find(person => person.isSelf === false
-      && !participantProfile(person.id, chat, accounts, message?.accountID).isSelf);
-    if (contact) return [participantProfile(contact.id, chat, accounts, message?.accountID)];
+    for (const person of chat.participants?.items || []) {
+      if (person.isSelf !== false) continue;
+      const contact = participantProfile(person.id, chat, accounts, message.accountID);
+      if (!contact.isSelf) return [contact];
+    }
     if (chat.title || chat.name) return [{id: "contact:" + (chat.id || ""),
       title: chat.title || chat.name, imgURL: chat.imgURL || "", isSelf: false, anonymous: false}];
   }
@@ -202,27 +209,39 @@ function readersLabel(readers) {
   return !readers?.length ? "" : readers[0].anonymous ? "Read" : "Read by " + readers.map(person => person.title).join(", ");
 }
 function readReceiptLabel(message, chat, accounts) { return readersLabel(messageReaders(message, chat, accounts)); }
-function readReceiptReaders(messages, chat, accounts) {
-  const readers = {};
+function sameReaders(before, after) {
+  return before?.length === after.length && after.every((person, i) => {
+    const old = before[i];
+    return old.id === person.id && old.title === person.title && old.imgURL === person.imgURL
+      && old.isSelf === person.isSelf && old.anonymous === person.anonymous;
+  });
+}
+function readReceiptReaders(messages, chat, accounts, cache) {
+  const readers = Object.create(null), rows = Object.create(null);
   const account = (accounts || []).find(account => (account.id || account.accountID) === chat?.accountID);
   const latestOnly = chat?.type === "single" && networkBadge(chat.network || account?.network).key === "telegram";
-  let latestMessage = null, latestReaders = emptyReaders;
+  const sameProfiles = cache && cache.chat === chat && cache.accounts === accounts;
+  let found = false;
   function sent(message) {
     const status = message.sendStatus?.status || "";
     return message.isSender && status !== "PENDING" && !status.startsWith("FAIL");
   }
-  for (const message of messages) {
-    const people = messageReaders(message, chat, accounts);
-    readers[message.id] = latestOnly ? emptyReaders : people;
-    if (latestOnly && sent(message) && people.length) {
-      latestMessage = message; latestReaders = people;
-    }
+  // Telegram private chats display a single read-through marker. Walk back
+  // in history order so older receipts never need their profiles resolved.
+  for (let i = messages.length - 1; i >= 0; --i) {
+    const message = messages[i], id = message.id;
+    readers[id] = emptyReaders;
+    if (!message.seen || (latestOnly && (found || !sent(message)))) continue;
+    const previous = cache?.rows?.[id];
+    let people = sameProfiles && previous?.message === message ? previous.people : messageReaders(message, chat, accounts);
+    if (!people.length) continue;
+    // Keep reader Repeaters and photos intact across equivalent API snapshots.
+    if (previous && people !== previous.people && sameReaders(previous.people, people)) people = previous.people;
+    readers[id] = people;
+    if (cache) rows[id] = {message: message, people: people};
+    found = true;
   }
-  // Telegram private-chat receipts mark history read through a message. Show
-  // the peer once, at the latest confirmed message in chronological history
-  // order (including messages sharing a timestamp), even if older snapshots
-  // retain their receipts or an earlier page is loaded.
-  if (latestMessage) readers[latestMessage.id] = latestReaders;
+  if (cache) { cache.chat = chat; cache.accounts = accounts; cache.rows = rows; }
   return readers;
 }
 function readReceiptLabels(messages, chat, accounts) {
@@ -256,6 +275,41 @@ function text(message) { return message ? String(message.plainText !== undefined
 // accent-insensitive matching with original offsets.
 function escapeTextMarkup(value) { return TextSearch.escapeTextMarkup(value); }
 function searchTextRanges(text, query) { return TextSearch.searchTextRanges(text, query); }
+function searchExcerpt(message, query, maxLength = 145) {
+  const body = (activityBody(message) || "Message").replace(/\s+/g, " ").trim();
+  const ranges = searchTextRanges(body, query);
+  let start = 0, end = body.length;
+  if (end > maxLength) {
+    if (maxLength < 3) return maxLength > 0 ? "…" : "";
+    const budget = Math.floor(maxLength) - 2;
+    const first = ranges[0] || {start: 0, end: 0};
+    // Keep the first hit near the left even when the popup is narrow.
+    const context = Math.min(Math.floor(budget / 4), Math.max(0, budget - (first.end - first.start)));
+    start = Math.max(0, Math.min(first.start - context, end - budget));
+    end = start + budget;
+    if (start && body[start - 1] !== " ") {
+      const space = body.indexOf(" ", start);
+      if (space >= 0 && space < first.start) start = space + 1;
+    }
+    if (end < body.length) {
+      const space = body.lastIndexOf(" ", end);
+      if (space >= first.end && space > start + budget * 0.7) end = space;
+    }
+    // The match offsets use UTF-16. Never split a surrogate pair or accent.
+    const continuation = /[\uDC00-\uDFFF\u0300-\u036F]/;
+    while (start < end && continuation.test(body[start])) ++start;
+    while (end > start && continuation.test(body[end])) --end;
+  }
+  let html = start ? "…" : "", cursor = start;
+  for (const range of ranges) {
+    if (range.start >= end) break;
+    const stop = Math.min(range.end, end);
+    html += escapeTextMarkup(body.slice(cursor, range.start))
+      + "<b>" + escapeTextMarkup(body.slice(range.start, stop)) + "</b>";
+    cursor = stop;
+  }
+  return html + escapeTextMarkup(body.slice(cursor, end)) + (end < body.length ? "…" : "");
+}
 // Escaped markup laid out like the plain messageBody: preserved whitespace and
 // line breaks, and the same 120 % line height.
 function paragraphMarkup(html) {
@@ -355,7 +409,7 @@ function activityBody(message) {
 function preview(chat, previews) {
   if (typeof chat?.preview === "string") return chat.preview;
   const cached = previews?.[JSON.stringify(chat?.id)];
-  const resolved = cached?.key === previewKey(chat || {}) && !cached.pending;
+  const resolved = cached && !cached.pending && cached.key === previewKey(chat || {});
   const message = resolved ? cached.message : chat?.preview;
   const body = activityBody(message);
   if (!body) return chat?.preview?.id ? (resolved ? "Message" : "…") : "No messages";
@@ -380,10 +434,39 @@ function bytes(value) {
   if (!value) return "";
   return value > 1048576 ? (value / 1048576).toFixed(1) + " MiB" : Math.ceil(value / 1024) + " KiB";
 }
-function mergeMessages(before, after) {
-  const unique = {}, order = [];
-  before.concat(after).forEach(message => { if (!message.id) return; if (!unique[message.id]) order.push(message.id); unique[message.id] = message; });
-  return order.map((id, index) => ({message: unique[id], order: index})).filter(row => !row.message.isDeleted && !row.message.isHidden).sort((a, b) => (new Date(a.message.timestamp || 0) - new Date(b.message.timestamp || 0)) || a.order - b.order).map(row => row.message);
+function mergeMessages(before, after, indexes, deleted) {
+  // History is already chronological. Keep its references for repeat pages,
+  // so a no-op refresh does not invalidate every quote, receipt and layout.
+  if (!indexes) {
+    after = before.concat(after);
+    before = [];
+    indexes = Object.create(null);
+  }
+  const updates = Object.create(null), incoming = [];
+  for (const message of after) {
+    const id = message.id;
+    if (!id || deleted?.[id]) continue;
+    if (!updates[id]) incoming.push(id);
+    updates[id] = message;
+  }
+  let result = before, reorder = false;
+  for (const id of incoming) {
+    const index = indexes[id], current = before[index], next = updates[id];
+    if (current === next || (current && JSON.stringify(current) === JSON.stringify(next))) continue;
+    if (!current && (next.isHidden || next.isDeleted)) continue;
+    if (result === before) result = before.slice();
+    if (current) result[index] = next;
+    else result.push(next);
+    if (!current || current.timestamp !== next.timestamp || next.isDeleted || next.isHidden) reorder = true;
+  }
+  if (!reorder) return result;
+  const rows = [];
+  for (const message of result) {
+    if (!message.isDeleted && !message.isHidden && !deleted?.[message.id])
+      rows.push({message, order: rows.length, time: new Date(message.timestamp || 0).getTime()});
+  }
+  rows.sort((a, b) => a.time - b.time || a.order - b.order);
+  return rows.map(row => row.message);
 }
 function shouldSend(key, modifiers, composing) {
   return !composing && (key === Qt.Key_Return || key === Qt.Key_Enter) && !(modifiers & Qt.ShiftModifier);
@@ -484,7 +567,9 @@ function linkPresentation(link) {
 // Cards are presentation only. Copying a whole message still uses text(message),
 // including its original URLs, punctuation, tracking parameters and line breaks.
 function messageParts(message) {
-  const body = text(message), metadata = new Map(), aliases = new Map(), used = new Set(), parts = [];
+  const body = text(message), ranges = textLinkRanges(body);
+  if (!ranges.length && !message?.links?.length) return [];
+  const metadata = new Map(), aliases = new Map(), used = new Set(), parts = [];
   const byAddress = new Map();
   for (const link of links(message)) {
     const view = linkPresentation(link);
@@ -513,7 +598,7 @@ function messageParts(message) {
     value = value.trim().replace(/\n[ \t]*\n(?:[ \t]*\n)+/g, "\n\n");
     if (value && !/^[\s.,;:!?()[\]{}<>"'“”‘’«»]+$/.test(value)) parts.push({kind: "text", text: value});
   }
-  for (const range of textLinkRanges(body)) {
+  for (const range of ranges) {
     // Literal markup and code remain text, never a link or an HTML resource.
     const before = body.slice(0, range.start), tagStart = before.lastIndexOf("<");
     if (tagStart > before.lastIndexOf(">") && tagStart !== range.start - 1 || before.split("`").length % 2 === 0) continue;

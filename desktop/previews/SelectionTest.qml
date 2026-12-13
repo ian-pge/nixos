@@ -7,7 +7,6 @@ import "../features/calendar/Calendar.js" as Calendar
 import "../features/audio"
 import "../features/calendar"
 import "../features/launchers"
-import "../ui"
 
 // Explicit offscreen UI test; all actions use fakes, never launch real apps,
 // change the audio route, or make weather/network requests.
@@ -41,7 +40,6 @@ ShellRoot {
       {entry: {name: "Application B", icon: "application-x-executable", genericName: "Test", comment: ""}}]
     property string query: ""
     property int selectedIndex: 0
-    property int toplevelRevision: 0
     property int launched: -1
     function toplevelFor(entry) { return null; }
     function setQuery(value) { query = value; }
@@ -87,11 +85,10 @@ ShellRoot {
   }
   TestResult { id: results }
   TestCase {
-    name: "GlassSelections"
+    name: "Selections"
     when: testWindow.visible
     function initTestCase() { wait(250); }
     function init() {
-      GlassState.enabled = true;
       appController.selectedIndex = 0;
       appController.launched = -1;
       audioController.selectedAudio = null;
@@ -104,35 +101,28 @@ ShellRoot {
       wait(180);
     }
     function cleanupTestCase() {
-      console.log("GlassSelections: " + results.passCount + " passed, " + results.failCount + " failed");
+      console.log("Selections: " + results.passCount + " passed, " + results.failCount + " failed");
       Qt.exit(results.failCount > 0 ? 1 : 0);
     }
     function cleanup() {
       if (results.failed) console.error("FAILED", qtest_results.functionName);
     }
     function surface(item, name) { const result = findChild(item, name); verify(result !== null, name); return result; }
-    function checkTint(item, name, accent) {
-      const target = surface(item, name);
-      compare(target.color, Qt.alpha(accent, 0.20));
-      compare(target.border.width, 0);
-      verify(target.color.a < 0.25);
-    }
-    // Applications, cities and days: the Catppuccin accent itself, glass or not.
     function checkSolid(item, name, accent) {
       const target = surface(item, name);
       compare(target.color, accent);
       compare(target.color.a, 1);
       compare(target.border.width, 0);
     }
-    function test_glass_selection_tints() {
+    function test_selection_colors() {
       checkSolid(apps, "appSelection0", Theme.sideApplications);
       checkSolid(cities, "weatherSelection0", Theme.sideWeather);
-      checkTint(audio, "audioSelection-speaker", Theme.sideVolume);
+      checkSolid(audio, "audioSelection-speaker", Theme.surfaceRaised);
       checkSolid(calendar, "2026-09-24", Theme.calendarSelected);
       compare(surface(apps, "appSelection1").color.a, 0);
       compare(surface(cities, "weatherSelection1").color.a, 0);
       compare(surface(apps, "appIconFrame0").color.a, 0, "The icon sits directly on the Sapphire row");
-      compare(surface(apps, "appIconFrame1").color, Qt.alpha(Theme.foreground, 0.04));
+      compare(surface(apps, "appIconFrame1").color, Theme.surface);
       // Content on a solid accent switches to Crust.
       compare(surface(apps, "appName0").color, Theme.background);
       compare(surface(apps, "appName1").color, Theme.foreground);
@@ -172,7 +162,7 @@ ShellRoot {
       wait(180);
       checkSolid(calendar, "2026-09-25", Theme.calendarSelected);
     }
-    function test_weather_hourly_details_keep_the_glass_visible() {
+    function test_weather_hourly_details_alternate_backgrounds() {
       weatherData.days = ({"2026-09-24": {
         code: 3, temperatureMinC: 10, temperatureMaxC: 18,
         hours: Array.from({length: 12}, (_, i) => ({
@@ -186,33 +176,15 @@ ShellRoot {
       const details = surface(calendar, "dayDetails");
       verify(details.visible);
       wait(50);
-      compare(surface(details, "weatherHour0").color, Qt.alpha(Theme.foreground, 0.04));
+      compare(surface(details, "weatherHour0").color, Theme.surface);
       compare(surface(details, "weatherHour1").color.a, 0);
       compare(surface(details, "weatherHour0").border.width, 0);
       keyClick(Qt.Key_J);
       verify(surface(details, "weatherHours").contentY > 0);
-      GlassState.enabled = false;
       compare(surface(details, "weatherHour2").color, Theme.surface);
-      GlassState.enabled = true;
-      compare(surface(details, "weatherHour2").color, Qt.alpha(Theme.foreground, 0.04));
       keyClick(Qt.Key_Escape);
       verify(!state.detailsOpen);
       wait(180);
-      checkSolid(calendar, "2026-09-24", Theme.calendarSelected);
-    }
-    function test_opaque_fallback_and_restore() {
-      GlassState.enabled = false;
-      wait(180);
-      checkSolid(apps, "appSelection0", Theme.sideApplications);
-      checkSolid(cities, "weatherSelection0", Theme.sideWeather);
-      compare(surface(audio, "audioSelection-speaker").color, Theme.surfaceRaised);
-      compare(surface(apps, "appIconFrame0").color.a, 0);
-      compare(surface(apps, "appIconFrame1").color, Theme.surface);
-      checkSolid(calendar, "2026-09-24", Theme.calendarSelected);
-      compare(surface(calendar, "2026-09-23").color, Theme.sideWeather);
-      GlassState.enabled = true;
-      wait(180);
-      checkSolid(apps, "appSelection0", Theme.sideApplications);
       checkSolid(calendar, "2026-09-24", Theme.calendarSelected);
     }
   }

@@ -126,5 +126,25 @@ ShellRoot {
         }
       } finally { media.playing = false; }
     }
+    function test_fully_faded_indicators_stop_animating() {
+      const dict = views[2], indicator = views[3];
+      const spinner = findChild(dict, "transcriptionSpinner").children[0];
+      const bar = findChild(indicator, "mediaEqualizerBar0");
+      try {
+        media.playing = true;
+        tryVerify(() => spinner.rotation > 0 && bar.level > 4);
+        dict.opacity = 0; indicator.opacity = 0;
+        wait(80);
+        compare(spinner.rotation, 0); compare(bar.level, 4);
+        dictation.recording = true;
+        verify(!findChild(dict, "dictationWaveform").active);
+        dictation.recording = false;
+        dict.opacity = 0.1; indicator.opacity = 0.1;
+        tryVerify(() => spinner.rotation > 0 && bar.level > 4);
+      } finally {
+        media.playing = false; dictation.recording = false;
+        dict.opacity = 1; indicator.opacity = 1;
+      }
+    }
   }
 }

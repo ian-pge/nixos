@@ -191,11 +191,7 @@ FocusScope {
         required property int index
         readonly property var entry: modelData.entry
         readonly property bool selected: index === controller.selectedIndex
-        readonly property int toplevelRevision: controller.toplevelRevision
-        readonly property var runningToplevel: {
-          const revision = toplevelRevision;
-          return controller.toplevelFor(entry);
-        }
+        readonly property var runningToplevel: root.visible ? controller.toplevelFor(entry) : null
 
         width: appList.width
         height: root.rowHeight
@@ -213,7 +209,6 @@ FocusScope {
             radius: 10
             selected: appRow.selected
             accent: Theme.sideApplications
-            solid: true
           }
 
           Rectangle {
@@ -226,8 +221,7 @@ FocusScope {
             height: 30
             radius: 8
             // On the selected Sapphire row the icon sits directly on the accent.
-            color: appRow.selected ? "transparent"
-              : GlassState.enabled ? Qt.alpha(Theme.foreground, 0.04) : Theme.surface
+            color: appRow.selected ? "transparent" : Theme.surface
             Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
 
             Image {

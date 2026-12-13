@@ -20,11 +20,15 @@ ShellRoot {
       property bool inVisibleViewport: false
       property int measurements: 0
       property real rowSize: 30
+      property real deferredSize: 0
       onRowChanged: if (row) rowSize = row.size
       signal heightInvalidated(var changedItem)
       onHeightChanged: heightInvalidated(item)
       width: 400; height: rowSize * textScale
-      function forceMessageLayout() { ++measurements; }
+      function forceMessageLayout() {
+        ++measurements;
+        if (deferredSize) { rowSize = deferredSize; deferredSize = 0; }
+      }
     }
   }
   TestResult { id: results }
@@ -71,6 +75,28 @@ ShellRoot {
       compare(history.itemAtIndex(52), retained); compare(retained.measurements, measured);
       model.rows = model.rows.slice(); wait(20);
       compare(retained.measurements, measured);
+    }
+    function test_remeasurement_only_invalidates_positions_if_height_changes() {
+      const row = history.itemAtIndex(12), next = history.itemAtIndex(13);
+      const y = next.y;
+      history.measureItem(row);
+      compare(history.dirtyFrom, history.count);
+      history.forceLayout();
+      compare(next.y, y);
+      row.deferredSize = 45;
+      history.measureItem(row);
+      history.forceLayout();
+      compare(next.y, y + 15);
+    }
+    function test_only_rows_near_the_viewport_are_visible() {
+      history.positionViewAtIndex(0, ListView.Beginning); history.updateViewport();
+      const first = history.itemAtIndex(0), last = history.itemAtIndex(99);
+      verify(first.visible && first.inVisibleViewport); verify(!last.visible);
+      const height = history.contentHeight;
+      history.positionViewAtEnd(); history.updateViewport();
+      verify(!first.visible); verify(last.visible && last.inVisibleViewport);
+      compare(history.contentHeight, height);
+      compare(history.itemAtIndex(0), first);
     }
     function test_zoom_prioritizes_visible_bubbles_and_preserves_the_reading_anchor() {
       history.positionViewAtIndex(50, ListView.Beginning); history.updateViewport();

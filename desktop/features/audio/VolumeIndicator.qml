@@ -14,7 +14,7 @@ Rectangle {
   implicitWidth: Theme.barSize(280)
   implicitHeight: Theme.barSize(36)
   radius: Theme.barSize(18)
-  color: GlassState.enabled ? "transparent" : Theme.background
+  color: Theme.background
 
   Behavior on displayedLevel {
     NumberAnimation {

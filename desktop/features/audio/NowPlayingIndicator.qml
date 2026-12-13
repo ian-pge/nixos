@@ -6,6 +6,7 @@ import "../../ui/Theme.js" as Theme
 Item {
   id: root
   objectName: "nowPlayingIndicator"
+  visible: opacity > 0
 
   required property var controller
   readonly property var player: controller.player
@@ -52,7 +53,7 @@ Item {
 
         SequentialAnimation {
           id: barAnimation
-          running: root.playing
+          running: root.visible && root.playing
           loops: Animation.Infinite
           onRunningChanged: {
             if (!running)

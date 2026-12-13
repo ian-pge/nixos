@@ -82,7 +82,24 @@ ShellRoot {
     function init() {
       fixture.events = [];
       apps.query = "";
+      apps.toplevels = [];
       apps.applications = [entry("Terminal"), entry("Éditeur")];
+    }
+    function test_running_window_lookups_resume_when_visible() {
+      const list = findChild(appView, "appResults");
+      apps.setQuery("Terminal");
+      tryVerify(() => list.currentItem !== null);
+      const window = {activated: true, wayland: null, lastIpcObject: {class: "Terminal"}};
+      apps.toplevels = [window];
+      compare(list.currentItem.runningToplevel, null);
+      appView.visible = true;
+      compare(list.currentItem.runningToplevel, window);
+      apps.toplevels = [];
+      compare(list.currentItem.runningToplevel, null);
+      apps.toplevels = [window];
+      compare(list.currentItem.runningToplevel, window);
+      appView.visible = false;
+      compare(list.currentItem.runningToplevel, null);
     }
     function test_catalog_query_and_wrapped_selection() {
       compare(apps.results.length, 2);

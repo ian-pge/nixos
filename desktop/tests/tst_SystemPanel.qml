@@ -86,6 +86,15 @@ Item {
       compare(panel.implicitHeight, normalHeight);
       compare(panel.implicitHeight, child("systemFooter").y + 28);
     }
+    function test_process_refresh_reuses_rows_and_updates_text() {
+      const list = child("cpuProcesses");
+      const first = findChild(list, "processRow0");
+      const cpu = telemetryModel.processTop.cpu.slice().reverse();
+      telemetryModel.processTop = {cpu, memory: []};
+      compare(findChild(list, "processRow0"), first);
+      compare(findChild(first, "processName").text, "Processus 5");
+      compare(findChild(first, "processReading").text, "10 %");
+    }
     function test_missing_stale_and_sleeping_gpu() {
       telemetryModel.gpu = Object.assign({}, telemetryModel.gpu, {poweredOn: false, usage: null, temperatureC: null});
       compare(child("gpuHeading").value, "Veille");

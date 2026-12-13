@@ -66,7 +66,10 @@
         model = "opus";
         effort = "xhigh";
       };
-      env.CLAUDE_CODE_EXECUTABLE = "claude";
+      env = {
+        CLAUDE_CODE_EXECUTABLE = "claude";
+        CLAUDE_CODE_AUTO_COMPACT_WINDOW = "600000";
+      };
     };
     "codex-acp" = let
       model = "gpt-6.2-astra";
@@ -150,6 +153,23 @@
   };
 
   tab_size = 2;
+
+  # The Typst extension starts the `tinymist` on the PATH, which typster
+  # provides (see default.nix).
+  auto_install_extensions = {
+    typst = true;
+  };
+
+  # typster's notes and preview for the agents: Zed's own, and the external
+  # ones it forwards its MCP servers to over ACP. The server follows the
+  # typster window open, whatever directory Zed starts it in.
+  context_servers = {
+    typster = {
+      command = "typster";
+      args = ["mcp"];
+      env = {};
+    };
+  };
 
   lsp = {
     nil = {

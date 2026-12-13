@@ -14,15 +14,18 @@ func TestPlainTextNormalizesHTMLWithoutActiveContent(t *testing.T) {
 		{"<a href='file:///etc/passwd'>un lien</a>", "un lien"},
 		{"1 < 2 et 3 > 2 💙", "1 < 2 et 3 > 2 💙"},
 		{"&lt;div&gt; reste du texte", "<div> reste du texte"},
+		{"  café 💙\r\ntexte\rseul  ", "café 💙\ntexte\nseul"},
+		{"  café 💙\ntexte seul  ", "café 💙\ntexte seul"},
 	} {
 		if got := plainText(tc.raw); got != tc.want {
 			t.Errorf("%q => %q; want %q", tc.raw, got, tc.want)
 		}
 	}
-	var page object
-	raw := withPlainText(json.RawMessage(`{"items":[{"id":"c","preview":{"text":"<b>bonjour</b>"}}]}`))
-	if json.Unmarshal(raw, &page) != nil {
-		t.Fatal("invalid result")
+	page := object{"items": []any{object{"id": "c", "preview": object{"text": "<b>bonjour</b>"}}}}
+	addPlainText(page)
+	raw, err := json.Marshal(page)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if !strings.Contains(string(raw), `"plainText":"bonjour"`) || !strings.Contains(string(raw), `"text":"\u003cb\u003ebonjour\u003c/b\u003e"`) {
 		t.Fatal("missing plain text or changed original body")
@@ -54,7 +57,9 @@ func TestPlainTextPreservesLists(t *testing.T) {
 
 func TestWithPlainTextPreservesListsAndOriginalHTML(t *testing.T) {
 	body := "<ul><li>Lait</li><li>Pain</li></ul>"
-	raw, err := json.Marshal(object{"items": []object{{"text": body, "preview": object{"text": body}}}})
+	data := object{"items": []any{object{"text": body, "preview": object{"text": body}}}}
+	addPlainText(data)
+	raw, err := json.Marshal(data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +69,7 @@ func TestWithPlainTextPreservesListsAndOriginalHTML(t *testing.T) {
 			Preview         struct{ Text, PlainText string }
 		}
 	}
-	if err := json.Unmarshal(withPlainText(raw), &page); err != nil {
+	if err := json.Unmarshal(raw, &page); err != nil {
 		t.Fatal(err)
 	}
 	if len(page.Items) != 1 {

@@ -39,7 +39,7 @@
     in
       if type == "directory"
       then !(builtins.elem name ["tests" "docs" "previews"])
-      else if builtins.elem name ["glass-test.qml" "pill-test.qml" "selection-test.qml"]
+      else if builtins.elem name ["pill-test.qml" "selection-test.qml"]
       then false
       else
         name

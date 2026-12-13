@@ -37,8 +37,3 @@ function axisScale(surfaceExtent, contentExtent) {
   return Math.max(minScale, Math.min(maxScale,
     surfaceExtent / Math.max(1, contentExtent)));
 }
-
-function contentScale(surface, content) {
-  return {x: axisScale(surface.width, content.width),
-    y: axisScale(surface.height, content.height)};
-}

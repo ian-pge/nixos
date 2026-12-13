@@ -6,6 +6,8 @@ ListModel {
   id: root
   dynamicRoles: true
   property var rows: []
+  // For views that look up their own data, store just the stable string ID.
+  property bool idsOnly: false
   property var keys: []
   property var snapshots: []
   // Opt in only when changed rows (including nested data) are replaced.
@@ -23,9 +25,11 @@ ListModel {
   Component.onCompleted: { ready = true; reconcile(); }
 
   function planChanges(inputKeys) {
+    const previousKeys = keys;
+    if (inputKeys.length === previousKeys.length && inputKeys.every((key, i) => previousKeys[i] === key)) return [];
     const retained = Object.create(null);
     for (const key of inputKeys) retained[key] = true;
-    const currentKeys = keys.slice(), operations = [];
+    const currentKeys = previousKeys.slice(), operations = [];
     let removedCount = 0;
     for (let end = currentKeys.length - 1; end >= 0; --end) {
       if (retained[currentKeys[end]]) continue;
@@ -67,45 +71,56 @@ ListModel {
     return operations;
   }
   function reconcile() {
-    const input = rows || [];
-    const inputKeys = input.map(row => JSON.stringify([row.chatID || "", row.id]));
+    const onlyIDs = idsOnly, immutable = immutableRows;
+    const previousKeys = keys, previousSources = sources;
+    const inputRows = rows || [];
+    const input = onlyIDs ? inputRows.map(row => row.id) : inputRows;
+    // Streaming replies and tail appends leave the rest of the history intact.
+    const inputKeys = onlyIDs ? input : input.map((row, i) => immutable && previousSources[i] === row
+      ? previousKeys[i] : JSON.stringify([row.chatID || "", row.id]));
     const operations = planChanges(inputKeys), changedIndexes = [];
     const structural = operations === null || operations.length > 0;
     bulkUpdating = operations === null;
     updating(structural);
     let firstChanged = input.length;
-    let currentSnapshots = snapshots.slice(), currentSources = sources.slice();
+    let currentSnapshots = snapshots.slice(), currentSources = previousSources.slice();
     if (bulkUpdating) {
       const retainedCount = Math.min(count, input.length);
-      const nextSnapshots = input.map(row => JSON.stringify(row));
+      const nextSnapshots = onlyIDs ? inputKeys : input.map(row => JSON.stringify(row));
+      const previous = onlyIDs ? previousKeys : currentSnapshots;
       if (count > input.length) remove(input.length, count - input.length);
       for (let index = 0; index < retainedCount; ++index)
-        if (nextSnapshots[index] !== currentSnapshots[index]) set(index, {[roleName]: input[index]});
+        if (nextSnapshots[index] !== previous[index]) set(index, {[roleName]: input[index]});
       if (input.length > retainedCount) append(input.slice(retainedCount).map(row => ({[roleName]: row})));
-      currentSnapshots = nextSnapshots; currentSources = input.slice();
+      if (!onlyIDs) { currentSnapshots = nextSnapshots; currentSources = input.slice(); }
       firstChanged = 0;
     } else for (const operation of operations) {
       const index = operation.index, length = operation.length;
       if (operation.kind === "remove") {
-        remove(index, length); currentSnapshots.splice(index, length); currentSources.splice(index, length);
+        remove(index, length);
+        if (!onlyIDs) { currentSnapshots.splice(index, length); currentSources.splice(index, length); }
         firstChanged = Math.min(firstChanged, index);
       } else if (operation.kind === "move") {
         move(operation.from, operation.to, length);
-        currentSnapshots.splice(operation.to, 0, ...currentSnapshots.splice(operation.from, length));
-        currentSources.splice(operation.to, 0, ...currentSources.splice(operation.from, length));
+        if (!onlyIDs) {
+          currentSnapshots.splice(operation.to, 0, ...currentSnapshots.splice(operation.from, length));
+          currentSources.splice(operation.to, 0, ...currentSources.splice(operation.from, length));
+        }
         firstChanged = Math.min(firstChanged, operation.from, operation.to);
       } else {
         const added = input.slice(index, index + length);
         insert(index, added.map(row => ({[roleName]: row})));
-        currentSnapshots.splice(index, 0, ...added.map(row => JSON.stringify(row)));
-        currentSources.splice(index, 0, ...added);
+        if (!onlyIDs) {
+          currentSnapshots.splice(index, 0, ...added.map(row => JSON.stringify(row)));
+          currentSources.splice(index, 0, ...added);
+        }
         firstChanged = Math.min(firstChanged, index);
         for (let i = index; i < index + length; ++i) changedIndexes.push(i);
       }
     }
-    for (let index = 0; index < input.length; ++index) {
+    if (!onlyIDs && !bulkUpdating) for (let index = 0; index < input.length; ++index) {
       const row = input[index];
-      if (immutableRows && currentSources[index] === row) continue;
+      if (immutable && currentSources[index] === row) continue;
       const snapshot = JSON.stringify(row);
       if (currentSnapshots[index] !== snapshot) {
         set(index, {[roleName]: row}); currentSnapshots[index] = snapshot;
@@ -113,7 +128,8 @@ ListModel {
       }
       currentSources[index] = row;
     }
-    keys = inputKeys; snapshots = currentSnapshots; sources = currentSources;
+    keys = inputKeys;
+    if (!onlyIDs) { snapshots = currentSnapshots; sources = currentSources; }
     updated(structural, changedIndexes, firstChanged);
     bulkUpdating = false;
   }

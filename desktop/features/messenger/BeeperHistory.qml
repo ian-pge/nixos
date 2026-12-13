@@ -17,7 +17,7 @@ Flickable {
   property bool layingOut: false
   property int dirtyFrom: 0
   property bool measureAll: false
-  property var pendingMeasurements: []
+  property var pendingMeasurements: new Set()
   property var pendingReveal: []
   property real textScale: 1
   property int scaleCursor: 0
@@ -25,7 +25,7 @@ Flickable {
   property var resizeAnchor: null
   property var shiftViewport: delta => { root.contentY += delta; }
   property var movingAnchor: null
-  property var activeViewportItems: []
+  property var activeViewportItems: new Set()
   property var arrivalIds: ({})
   signal layoutReady()
   contentWidth: width
@@ -36,8 +36,8 @@ Flickable {
   acceptedButtons: Qt.NoButton
 
   function invalidateLayout(start = 0, measure = true) {
-    if (layingOut) return;
     dirtyFrom = Math.min(dirtyFrom, Math.max(0, start));
+    if (layingOut) return;
     measureAll = measureAll || (measure && createdCount > 0);
     layoutDirty = true;
     finishPending = true;
@@ -46,8 +46,10 @@ Flickable {
   function invalidateItemLayout(item) { invalidateLayout(item?.index ?? 0, false); }
   function measureItem(item) {
     if (!item || item.parent !== root.contentItem) return;
-    if (!pendingMeasurements.includes(item)) pendingMeasurements.push(item);
-    invalidateItemLayout(item);
+    pendingMeasurements.add(item);
+    // Remeasure edits, but only a real height change moves following rows.
+    // heightInvalidated also updates dirtyFrom during forceMessageLayout().
+    invalidateLayout(count, false);
   }
   function forceLayout() {
     if (loading || layingOut || !layoutDirty) return;
@@ -68,7 +70,7 @@ Flickable {
       y += item.height;
     }
     contentHeight = y;
-    dirtyFrom = count; measureAll = false; pendingMeasurements = [];
+    dirtyFrom = count; measureAll = false; pendingMeasurements.clear();
     layoutDirty = false;
     layingOut = false;
   }
@@ -86,12 +88,10 @@ Flickable {
     // Restore the viewport before enabling media, so initial loading does not
     // briefly start decoders at the top of a conversation opened at its end.
     layoutReady();
-    const reveal = pendingReveal; pendingReveal = [];
-    for (const item of reveal) {
-      if (!item || item.parent !== root.contentItem) continue;
-      if (item && item.viewportReady !== undefined) item.viewportReady = true;
-      if (item) item.visible = true;
+    for (const item of pendingReveal) {
+      if (item?.parent === root.contentItem && item.viewportReady !== undefined) item.viewportReady = true;
     }
+    pendingReveal = [];
     updateViewport();
     playArrivals();
   }
@@ -145,7 +145,7 @@ Flickable {
   }
   function updateViewport() {
     if (loading || layingOut) return;
-    const next = [];
+    const next = new Set();
     if (visible && height > 0) {
       const top = contentY - height / 2, bottom = contentY + height * 1.5;
       let low = 0, high = count;
@@ -158,17 +158,20 @@ Flickable {
       for (let index = low; index < count; ++index) {
         const item = rows.objectAt(index);
         if (!item || item.y > bottom) break;
-        next.push(item);
+        next.add(item);
         if (rescaling) scaleItem(item);
+        // Keep measured rows outside the prefetch band out of the scene graph.
+        item.visible = true;
         if (item.inViewport !== undefined) item.inViewport = true;
         if (item.inVisibleViewport !== undefined)
           item.inVisibleViewport = item.y + item.height >= contentY && item.y <= contentY + height;
       }
     }
     for (const item of activeViewportItems) {
-      if (item && !next.includes(item)) {
+      if (item && !next.has(item)) {
         if (item.inViewport !== undefined) item.inViewport = false;
         if (item.inVisibleViewport !== undefined) item.inVisibleViewport = false;
+        item.visible = false;
       }
     }
     activeViewportItems = next;
@@ -251,10 +254,10 @@ Flickable {
     }
     onObjectRemoved: (index, item) => {
       if (item) {
+        root.pendingMeasurements.delete(item);
         if (item.inViewport !== undefined) item.inViewport = false;
         if (item.inVisibleViewport !== undefined) item.inVisibleViewport = false;
-        if (root.activeViewportItems.includes(item))
-          root.activeViewportItems = root.activeViewportItems.filter(active => active !== item);
+        root.activeViewportItems.delete(item);
         item.visible = false;
         if (item.heightInvalidated) item.heightInvalidated.disconnect(root.invalidateItemLayout);
         else item.heightChanged.disconnect(root.invalidateLayout);

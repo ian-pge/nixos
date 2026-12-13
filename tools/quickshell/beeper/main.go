@@ -272,29 +272,34 @@ func (b *backend) api() (*beeper.Client, error) {
 	}
 	return b.client, nil
 }
-func (b *backend) raw(ctx context.Context, method, path string, body any) (json.RawMessage, error) {
+func (b *backend) execute(ctx context.Context, method, path string, body, result any) error {
 	c, err := b.api()
 	if err != nil {
+		return err
+	}
+	return c.Execute(ctx, method, path, body, result)
+}
+
+func (b *backend) getForQML(ctx context.Context, path string) (any, error) {
+	var result any
+	if err := b.execute(ctx, "GET", path, nil, &result); err != nil {
 		return nil, err
 	}
+	addPlainText(result)
+	return result, nil
+}
+
+func (b *backend) getObject(ctx context.Context, path string) (object, error) {
+	var result object
+	err := b.execute(ctx, "GET", path, nil, &result)
+	return result, err
+}
+
+func (b *backend) raw(ctx context.Context, method, path string, body any) (json.RawMessage, error) {
 	var result json.RawMessage
-	switch method {
-	case "GET":
-		err = c.Get(ctx, path, nil, &result)
-	case "POST":
-		err = c.Post(ctx, path, body, &result)
-	case "PUT":
-		err = c.Put(ctx, path, body, &result)
-	case "PATCH":
-		err = c.Patch(ctx, path, body, &result)
-	case "DELETE":
-		err = c.Delete(ctx, path, body, &result)
-	}
+	err := b.execute(ctx, method, path, body, &result)
 	if len(result) == 0 {
 		result = json.RawMessage(`{}`)
-	}
-	if method == "GET" {
-		result = withPlainText(result)
 	}
 	return result, err
 }
@@ -401,16 +406,16 @@ func (b *backend) handle(ctx context.Context, method string, p parameters) (any,
 		}
 		return object{}, nil
 	case "accounts":
-		return b.raw(ctx, "GET", "v1/accounts", nil)
+		return b.getForQML(ctx, "v1/accounts")
 	case "chats":
-		return b.raw(ctx, "GET", "v1/chats"+pageQuery(p), nil)
+		return b.getForQML(ctx, "v1/chats"+pageQuery(p))
 	case "chatStates":
 		return b.chatStates(ctx)
 	case "contacts":
 		if p.AccountID == "" {
 			return nil, fail("invalid_params", "Missing account.")
 		}
-		return b.raw(ctx, "GET", "v1/accounts/"+url.PathEscape(p.AccountID)+"/contacts?query="+url.QueryEscape(p.Query), nil)
+		return b.getForQML(ctx, "v1/accounts/"+url.PathEscape(p.AccountID)+"/contacts?query="+url.QueryEscape(p.Query))
 	case "search":
 		q := url.Values{"query": {p.Query}}
 		if p.ChatID != "" {
@@ -425,7 +430,7 @@ func (b *backend) handle(ctx context.Context, method string, p parameters) (any,
 		if p.Direction != "" {
 			q.Set("direction", p.Direction)
 		}
-		return b.raw(ctx, "GET", "v1/messages/search?"+q.Encode(), nil)
+		return b.getForQML(ctx, "v1/messages/search?"+q.Encode())
 	case "download":
 		if p.URL == "" {
 			return nil, fail("invalid_params", "Missing media URL.")
@@ -449,12 +454,12 @@ func (b *backend) handle(ctx context.Context, method string, p parameters) (any,
 	}
 	switch method {
 	case "messages":
-		return b.raw(ctx, "GET", chatPath(p.ChatID)+"/messages"+pageQuery(p), nil)
+		return b.getForQML(ctx, chatPath(p.ChatID)+"/messages"+pageQuery(p))
 	case "message":
 		if p.MessageID == "" {
 			return nil, fail("invalid_params", "Missing message.")
 		}
-		return b.raw(ctx, "GET", messagePath(p.ChatID, p.MessageID), nil)
+		return b.getForQML(ctx, messagePath(p.ChatID, p.MessageID))
 	case "send":
 		return b.send(ctx, p)
 	case "read":

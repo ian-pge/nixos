@@ -21,8 +21,7 @@ PanelWindow {
   signal imageEdited(var attachment)
   visible: open
   anchors { top: true; bottom: true; left: true; right: true }
-  // Drawing covers the monitor: expose an opaque surface so the compositor
-  // can skip the glass and other windows behind it while the pointer moves.
+  // An opaque editor lets the compositor skip the windows behind it.
   color: root.editing ? Theme.background : "transparent"
   exclusionMode: ExclusionMode.Ignore
   WlrLayershell.layer: WlrLayer.Overlay

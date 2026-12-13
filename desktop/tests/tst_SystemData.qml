@@ -54,6 +54,25 @@ ShellRoot {
       root.data.acceptSystem({cpu: 0, memory: 0}, 106000);
       compare(root.data.usbDevices.length, 0);
     }
+    function test_unchanged_devices_keep_their_identity_but_refresh_freshness() {
+      const report = {cpu: 10, memory: 20,
+        usbDevices: [{vendorId: "9d5b", productId: "2565", serial: "one"}],
+        hidppBatteries: [{nativePath: "hidpp_battery_0", status: "Charging"}]};
+      root.data.acceptSystem(report, 100000);
+      const usb = root.data.usbDevices, hidpp = root.data.hidppBatteries;
+      root.data.now = 106000;
+      verify(!root.data.systemFresh);
+      const next = JSON.parse(JSON.stringify(report));
+      next.cpu = 30;
+      root.data.acceptSystem(next, 106000);
+      verify(root.data.systemFresh);
+      verify(root.data.usbDevices === usb && root.data.hidppBatteries === hidpp);
+      next.usbDevices[0].serial = "two";
+      next.hidppBatteries[0].status = "Full";
+      root.data.acceptSystem(next, 107000);
+      compare(root.data.usbDevices[0].serial, "two");
+      compare(root.data.hidppBatteries[0].status, "Full");
+    }
     function test_hidpp_bluetooth_address_is_normalized_or_left_unknown() {
       const raw = {nativePath: "hidpp_battery_10", status: "Charging", address: "d6:6a:7c:2d:56:19"};
       verify(root.data.acceptSystem({cpu: 0, memory: 0, hidppBatteries: [raw]}, 100000));

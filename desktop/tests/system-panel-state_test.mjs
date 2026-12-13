@@ -29,12 +29,14 @@ for (const type of ["NetworkController", "BluetoothController", "UpdateControlle
   assert.equal((shell.match(new RegExp("\\b" + type + "\\s*\\{", "g")) || []).length, 1, type + " must be unique per session");
 }
 const ipc = read("shell/ShellIntegration.qml");
-for (const name of readdirSync(new URL("../features/messenger/", import.meta.url)).filter(name => name.endsWith('.qml')))
-  assert.doesNotMatch(read("features/messenger/" + name), /\bborder(?:\.|\s*\{)/, "Borderless messenger: " + name);
-// Long-lived players must follow the output chosen in the audio panel.
-for (const name of readdirSync(new URL("../features/messenger/", import.meta.url)).filter(name => name.endsWith('.qml')))
-  for (const output of read("features/messenger/" + name).match(/AudioOutput\s*\{[^}]*\}/g) || [])
+// The drawing cursor, palette and focus/search indicators have outlines.
+const outlines = {"BeeperImageEditor.qml": 2, "BeeperLinkCard.qml": 1, "BeeperNewChat.qml": 1};
+for (const name of readdirSync(new URL("../features/messenger/", import.meta.url)).filter(name => name.endsWith('.qml'))) {
+  const source = read("features/messenger/" + name);
+  assert.equal((source.match(/\bborder(?:\.width|\s*\{)/g) || []).length, outlines[name] ?? 0, "Messenger outlines: " + name);
+  for (const output of source.match(/AudioOutput\s*\{[^}]*\}/g) || [])
     assert.match(output, /device:\s*\w+\.defaultAudioOutput\b/, "Messenger audio follows the default output: " + name);
+}
 for (const name of ["toggleBeeper", "dismissNotification", "toggleDoNotDisturb", "refreshNix",
   "mediaPlayPause", "mediaNext", "mediaPrevious", "volumeUp", "volumeDown", "toggleAudioMute",
   "toggleAudio", "toggleCalendar", "toggleMicrophoneMute", "showVolume", "showBrightness",

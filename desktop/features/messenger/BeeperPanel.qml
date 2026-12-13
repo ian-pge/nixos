@@ -165,9 +165,20 @@ FocusScope {
   readonly property bool compact: width < 780
   readonly property bool recording: recorder !== null && recorder.recording
   readonly property var selectedMessage: messageIndex >= 0 && messageIndex < beeperData.messages.length ? beeperData.messages[messageIndex] : null
-  readonly property var filteredChats: Format.orderChats(beeperData.chats.filter(chat => (forwardSource ? !chat.isReadOnly
-    : Format.isChatInView(chat, showLowPriority) && (networkFilter === "all" || Format.networkBadge(chat.network).key === networkFilter))
-    && (!searchField.text || (Format.chatTitle(chat) + " " + Format.preview(chat, beeperData.chatPreviews)).toLowerCase().includes(searchField.text.toLowerCase()))), unreadFirst)
+  readonly property var chatCandidates: forwardSource
+    ? Format.orderChats(beeperData.chats.filter(chat => !chat.isReadOnly), unreadFirst)
+    : beeperData.inboxChats
+  readonly property bool hasChatQuery: searchField.text.length > 0
+  readonly property var chatSearchEntries: {
+    if (!hasChatQuery) return null;
+    const previews = beeperData.chatPreviews;
+    return chatCandidates.map(chat => ({chat, text: (Format.chatTitle(chat) + " " + Format.preview(chat, previews)).toLowerCase()}));
+  }
+  readonly property var filteredChats: {
+    if (!chatSearchEntries) return chatCandidates;
+    const query = searchField.text.toLowerCase();
+    return chatSearchEntries.filter(entry => entry.text.includes(query)).map(entry => entry.chat);
+  }
   readonly property bool canCycleNetwork: active && windowFocused && !modal && !beeperData.tokenRequired
     && !composerSurface?.emojiPickerOpen
     && !(connectionSurface?.visible ?? true)
@@ -179,7 +190,7 @@ FocusScope {
   readonly property bool canUseMessageShortcuts: active && windowFocused && !modal && !connectionSurface.visible
     && !attachmentPicker && !emojiPickerOpen && !forwardSource
     && !composer.activeFocus && !searchField.activeFocus && !tokenField.activeFocus
-    && !conversationSearchBar.input.activeFocus
+    && !conversationSearchBar.editing
   readonly property bool canSeekAudio: canUseMessageShortcuts && !!beeperData.audioPlayback?.playing
   readonly property bool canNavigateSearchChats: active && windowFocused && searchOpen && !modal
     && !connectionSurface.visible && !composerSurface?.emojiPickerOpen && !attachmentPicker
@@ -188,7 +199,7 @@ FocusScope {
     && !messageList.loading
     && !composerSurface?.emojiPickerOpen
     && !connectionSurface.visible && !searchField.activeFocus && !tokenField.activeFocus
-    && !conversationSearchBar.input.activeFocus
+    && !conversationSearchBar.editing
     && !composer.inputMethodComposing && !!beeperData.currentChatID
   readonly property var quickReactions: Format.quickReactions(beeperData.currentChat)
   readonly property bool canUseComposerShortcuts: active && windowFocused && !modal && !connectionSurface.visible
@@ -206,13 +217,17 @@ FocusScope {
 
   function clearMessageSelection() { messageIndex = -1; selectedMessageIDBeforeUpdate = ""; }
   function focusNavigation() { if (!active) return; cancelReplyNavigation(); clearMessageSelection(); navigation = "chats"; if (connectionSurface.visible) connectionSurface.focusInput(true); else navigationFocus.forceActiveFocus(); }
+  function chatIndexFor(id) {
+    return filteredChats.findIndex(chat => chat.id === id);
+  }
   function syncChatIndex() {
-    const selected = filteredChats.findIndex(chat => chat.id === beeperData.currentChatID);
+    if (filteredChats[chatIndex]?.id === beeperData.currentChatID) return;
+    const selected = chatIndexFor(beeperData.currentChatID);
     chatIndex = selected >= 0 ? selected : Math.max(0, Math.min(chatIndex, filteredChats.length - 1));
   }
   function ensureInitialChat() {
     if (!active || !beeperData.connected || beeperData.currentChatID || !filteredChats.length) return;
-    chooseChat(0);
+    chooseChat(0, true, false);
   }
   function openChatSearch() {
     closeConversationSearch(false); searchOpen = true; selectSearchChat(0);
@@ -236,7 +251,7 @@ FocusScope {
   function cancelForward() {
     const source = forwardSource;
     closeChatSearch();
-    messageIndex = beeperData.messages.findIndex(message => message.id === source?.id);
+    messageIndex = (beeperData.messageIndexes[source?.id] ?? -1);
     navigation = messageIndex >= 0 ? "messages" : "chats";
   }
   function selectSearchChat(index) {
@@ -246,16 +261,16 @@ FocusScope {
   }
   function revealSearchChat() {
     if (!active || !searchOpen) return;
-    const index = filteredChats.findIndex(chat => chat.id === searchChatID);
+    const index = chatIndexFor(searchChatID);
     if (index >= 0) sidebar.revealChat(index);
   }
   function cycleSearchChat(delta) {
     if (!searchOpen || !filteredChats.length) return;
-    const index = filteredChats.findIndex(chat => chat.id === searchChatID);
+    const index = chatIndexFor(searchChatID);
     selectSearchChat((index + delta + filteredChats.length) % filteredChats.length);
   }
   function acceptChatSearch() {
-    const index = filteredChats.findIndex(chat => chat.id === searchChatID);
+    const index = chatIndexFor(searchChatID);
     if (!searchOpen || index < 0) return;
     if (forwardSource) {
       const chat = filteredChats[index], source = forwardSource;
@@ -265,7 +280,7 @@ FocusScope {
       closeChatSearch(); openChat(chat.id, "");
       return;
     }
-    chooseChat(index); closeChatSearch(); navigation = "messages";
+    chooseChat(index, false, false); closeChatSearch(); navigation = "messages";
     sidebar.revealChat(chatIndex);
   }
   function openConversationSearch(query = "") {
@@ -286,10 +301,12 @@ FocusScope {
     if (restoreFocus && active) focusNavigation();
   }
   function acceptConversationSearch() {
-    navigation = "messages"; navigationFocus.forceActiveFocus(); messageSearch.accept();
+    messageSearch.accept();
   }
   function revealSearchMatch(message) {
     if (!active || !messageSearch.opened || message.chatID !== beeperData.currentChatID) return;
+    composerExpanded = false;
+    navigation = "messages"; navigationFocus.forceActiveFocus();
     cancelReplyNavigation();
     messageWheel.reset(); messageList.cancelFlick(); pinLatest = false; restoringView = false;
     locatingSearchResult = true; locatingSearchChatID = message.chatID; targetPageCount = 0;
@@ -305,7 +322,7 @@ FocusScope {
     closeChatSearch();
     const index = Math.max(0, filters.indexOf(networkFilter));
     beeperData.networkFilter = filters[(index + direction + filters.length) % filters.length];
-    const selected = filteredChats.findIndex(chat => chat.id === beeperData.currentChatID);
+    const selected = chatIndexFor(beeperData.currentChatID);
     if (filteredChats.length) chooseChat(selected >= 0 ? selected : 0);
     else { rememberPosition(); editMessageID = ""; messageIndex = -1; beeperData.clearSelection(); }
     navigation = "chats"; navigationFocus.forceActiveFocus();
@@ -340,7 +357,7 @@ FocusScope {
     if (!active || !windowFocused || modal || recording || preparingRecording || messageSearch.opened) return;
     rememberPosition(); gPending = false;
     beeperData.showLowPriority = !showLowPriority;
-    const index = filteredChats.findIndex(chat => chat.id === beeperData.currentChatID);
+    const index = chatIndexFor(beeperData.currentChatID);
     if (index >= 0) { chatIndex = index; sidebar.revealChat(index); }
     else if (filteredChats.length) chooseChat(chatIndex);
     else { editMessageID = ""; messageIndex = -1; beeperData.clearSelection(); }
@@ -359,12 +376,14 @@ FocusScope {
     focusNavigation();
   }
   function openChat(chatID, messageID) { closeConversationSearch(false); pinLatest = false; pendingOpenMessageID = messageID || ""; beeperData.selectChat(chatID, messageID || ""); navigation = "messages"; }
-  function chooseChat(index, reveal = true) {
+  function chooseChat(index, reveal = true, deferHistory = true) {
     if (!filteredChats.length) return;
     chatIndex = Math.max(0, Math.min(filteredChats.length - 1, index));
     rememberPosition();
     if (recording || preparingRecording) stopRecording();
-    editMessageID = ""; beeperData.selectChat(filteredChats[chatIndex].id, "", true); messageIndex = -1;
+    editMessageID = "";
+    beeperData.selectChat(filteredChats[chatIndex].id, "", deferHistory);
+    messageIndex = -1;
     if (reveal) sidebar.revealChat(chatIndex);
   }
   function moveChatSelection(delta) {
@@ -715,15 +734,15 @@ FocusScope {
       && displayedChatID === beeperData.currentChatID
       && (pinLatest || (!historyInteracting && messageList.atYEnd))
       ? {chatID: beeperData.currentChatID, tail: messages.length ? messages[messages.length - 1].id : null,
-          ids: new Set(messages.map(message => message.id))} : null;
+          indexes: beeperData.messageIndexes} : null;
   }
   function collectArrivals(older) {
     const before = arrivalBaseline;
     arrivalBaseline = null;
     if (older || !active || !before || before.chatID !== beeperData.currentChatID) return;
-    const tail = before.tail === null ? -1 : beeperData.messages.findIndex(message => message.id === before.tail);
+    const tail = before.tail === null ? -1 : (beeperData.messageIndexes[before.tail] ?? -1);
     if (before.tail !== null && tail < 0) return;
-    const added = beeperData.messages.slice(tail + 1).filter(message => !before.ids.has(message.id));
+    const added = beeperData.messages.slice(tail + 1).filter(message => before.indexes[message.id] === undefined);
     if (added.length) messageList.queueArrivals(added.map(message => message.id));
   }
   function restorePosition() {
@@ -736,7 +755,7 @@ FocusScope {
     if ((beeperData.loadingMessages || beeperData.historyLoadPending) && !beeperData.messages.length) return;
     messageList.forceLayout();
     const saved = beeperData.viewPositions[beeperData.currentChatID];
-    const index = saved ? beeperData.messages.findIndex(message => message.id === saved.messageID) : -1;
+    const index = saved ? (beeperData.messageIndexes[saved.messageID] ?? -1) : -1;
     if (saved && !saved.atLatest) {
       pinLatest = false;
       if (index >= 0) {
@@ -769,10 +788,16 @@ FocusScope {
   Component.onCompleted: claimHistory()
   onActiveChanged: {
     claimHistory();
-    if (!active) composerExpanded = false;
-    if (!active) { pendingReadNavigation = null; arrivalBaseline = null; messageList.clearArrivals(); }
-    if (!active) { rememberPosition(); clearMessageSelection(); closeConversationSearch(false); messageWheel.reset(); messageList.cancelFlick(); historyWheelTimer.stop(); pinLatest = false; stopRecording(); beeperData.flushDraft(); modal = ""; closeChatSearch(); }
-    else { reconcilePrioritySelection(); restoringView = true; Qt.callLater(ensureInitialChat); Qt.callLater(restorePosition); }
+    if (active) {
+      reconcilePrioritySelection(); restoringView = true;
+      Qt.callLater(ensureInitialChat); Qt.callLater(restorePosition);
+    } else {
+      composerExpanded = false; pendingReadNavigation = null;
+      arrivalBaseline = null; messageList.clearArrivals();
+      rememberPosition(); clearMessageSelection(); closeConversationSearch(false);
+      messageWheel.reset(); messageList.cancelFlick(); historyWheelTimer.stop(); pinLatest = false;
+      stopRecording(); beeperData.flushDraft(); modal = ""; closeChatSearch();
+    }
     updateView(); schedulePagination();
   }
   onWindowFocusedChanged: {
@@ -783,7 +808,7 @@ FocusScope {
   onModalChanged: { if (modal !== "attachments") { attachmentChoices = []; attachmentChoiceMessageID = ""; } if (modal !== "media") pendingPreviewStep = 0; updateView(); }
   onFilteredChatsChanged: {
     syncChatIndex();
-    if (searchOpen && !filteredChats.some(chat => chat.id === searchChatID)) selectSearchChat(0);
+    if (searchOpen && chatIndexFor(searchChatID) < 0) selectSearchChat(0);
     schedulePagination(); Qt.callLater(reconcilePrioritySelection); Qt.callLater(ensureInitialChat);
   }
   Connections {
@@ -818,9 +843,10 @@ FocusScope {
       const navigation = root.pendingReadNavigation;
       if (!navigation || navigation.id !== chatID || !navigation.held) return;
       root.pendingReadNavigation = null;
-      const unread = root.filteredChats.filter(Format.isChatUnread);
-      const next = unread[Math.min(navigation.index, unread.length - 1)];
-      root.chooseChat(next ? root.filteredChats.findIndex(item => item.id === next.id) : 0, false);
+      // Unread chats form a contiguous prefix while this handoff is armed.
+      let next = Math.min(navigation.index, root.filteredChats.length - 1);
+      while (next > 0 && !Format.isChatUnread(root.filteredChats[next])) --next;
+      root.chooseChat(next, false);
       root.navigation = "chats";
       if (root.windowFocused) root.focusNavigation();
       sidebar.releaseReadViewport(navigation.viewport, root.chatIndex);
@@ -910,12 +936,12 @@ FocusScope {
     if (!root.active || messageList.loading) return;
     root.historyUpdatePending = false;
     if (root.selectedMessageIDBeforeUpdate) {
-      root.messageIndex = root.beeperData.messages.findIndex(message => message.id === root.selectedMessageIDBeforeUpdate);
+      root.messageIndex = (root.beeperData.messageIndexes[root.selectedMessageIDBeforeUpdate] ?? -1);
       root.selectedMessageIDBeforeUpdate = "";
     }
     const wanted = root.pendingOpenMessageID || root.beeperData.targetMessageID || "";
     if (wanted) root.pinLatest = false;
-    const index = wanted ? root.beeperData.messages.findIndex(message => message.id === wanted) : -1;
+    const index = wanted ? (root.beeperData.messageIndexes[wanted] ?? -1) : -1;
     if (index >= 0) { root.messageIndex = index; messageList.positionViewAtIndex(index, ListView.Center); root.cancelReplyNavigation(); root.pendingOpenMessageID = ""; root.beeperData.targetMessageID = ""; root.targetPageCount = 0; root.locatingSearchResult = false; root.restoringView = false; }
     else if (wanted && root.beeperData.hasOlderMessages && !root.beeperData.messagesPaginationBlocked
         && (root.locatingSearchResult || root.replyTargetID || root.targetPageCount < 20)) {
@@ -1154,7 +1180,7 @@ FocusScope {
       else closeRequested();
       event.accepted = true; return;
     }
-    if (connectionSurface.visible || modal || composer.activeFocus || searchField.activeFocus || tokenField.activeFocus || conversationSearchBar.input.activeFocus) return;
+    if (connectionSurface.visible || modal || composer.activeFocus || searchField.activeFocus || tokenField.activeFocus || conversationSearchBar.editing) return;
     const key = event.text || (event.key >= Qt.Key_A && event.key <= Qt.Key_Z ? String.fromCharCode(event.key + (event.modifiers & Qt.ShiftModifier ? 0 : 32)) : "");
     if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_U) {
       messageWheel.reset();
@@ -1166,6 +1192,7 @@ FocusScope {
     } else if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return;
     else if (forwardSource && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) { if (!event.isAutoRepeat) acceptChatSearch(); event.accepted = true; }
     else if (forwardSource && !["j", "k", "g", "G", "/", "?"].includes(key)) { event.accepted = true; }
+    else if (messageSearch.opened && event.key === Qt.Key_Tab) { conversationSearchBar.browse(); event.accepted = true; }
     else if (messageSearch.opened && ["n", "N", "j", "k"].includes(key)) {
       const previous = key === "N" || key === "k" || (event.key === Qt.Key_N && (event.modifiers & Qt.ShiftModifier));
       messageSearch.move(previous ? -1 : 1); event.accepted = true;
@@ -1218,6 +1245,7 @@ FocusScope {
       Layout.preferredWidth: root.compact ? 232 : 338
       Layout.fillHeight: true
       chats: root.filteredChats
+      chatsByID: root.beeperData.chatStore.records
       readStateOperations: root.beeperData.readStateOperations
       chatPreviews: root.beeperData.chatPreviews || ({})
       currentNetwork: root.currentNetwork
@@ -1226,7 +1254,7 @@ FocusScope {
       accountConnectionIssues: root.beeperData.accountConnectionIssues
       serviceConnectionIssue: root.beeperData.serviceConnectionIssue
       currentChatID: root.searchOpen ? root.searchChatID : root.beeperData.currentChatID
-      unreadCount: root.beeperData.unreadConversationCount(root.networkFilter)
+      unreadCount: root.beeperData.inboxUnreadCount
       unreadReady: root.beeperData.unreadCountsReady
       unreadLoading: root.beeperData.loadingUnreadCounts
       searchOpen: root.searchOpen
@@ -1239,7 +1267,7 @@ FocusScope {
       onSearchAccepted: root.acceptChatSearch()
       onChatSelected: index => {
         if (root.searchOpen) { root.selectSearchChat(index); root.acceptChatSearch(); }
-        else { root.chooseChat(index); root.navigation = "chats"; navigationFocus.forceActiveFocus(); }
+        else { root.chooseChat(index, true, false); root.navigation = "chats"; navigationFocus.forceActiveFocus(); }
       }
       onViewportChanged: root.schedulePagination()
     }

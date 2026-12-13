@@ -103,6 +103,87 @@ ShellRoot {
       compare(pending("unread").length, 0, "n navigates search matches without marking the conversation unread");
       keyClick(Qt.Key_Escape); verify(!search.opened); compare(panel.messageIndex, -1); compare(closed.count, 0);
     }
+    function test_popup_previews_and_vim_selection_do_not_scroll_history_before_enter() {
+      start("message");
+      const list = findChild(panel, "beeperMessages");
+      const initialY = list.contentY, height = list.height;
+      beeperData.respond("search", {items: [history[10], history[20], history[30]]});
+      const popup = findChild(panel, "beeperSearchPopup");
+      verify(popup !== null); verify(popup.visible); verify(popup.height > 0);
+      const row = findChild(popup, "beeperSearchHit-0");
+      verify(row !== null); verify(row.selected);
+      compare(findChild(row, "beeperSearchExcerpt").text, "<b>Message</b> 30");
+      verify(findChild(row, "beeperSearchDate").text.includes("2023"));
+      keyClick(Qt.Key_Tab); verify(!input.activeFocus);
+      keyClick(Qt.Key_J); keyClick(Qt.Key_J); keyClick(Qt.Key_K);
+      compare(search.index, 1); compare(search.query, "message");
+      compare(panel.messageIndex, -1); compare(list.contentY, initialY); compare(list.height, height);
+      compare(pending("messages").length, 0);
+      keyClick(Qt.Key_Return); tryCompare(panel, "messageIndex", 20);
+      tryVerify(() => !findChild(panel, "beeperSearchPopup")?.visible);
+      const target = list.itemAtIndex(20);
+      fuzzyCompare(target.y + target.height / 2, list.contentY + list.height / 2, 1);
+      keyClick(Qt.Key_Tab); tryVerify(() => !!findChild(panel, "beeperSearchPopup")?.visible);
+      compare(search.index, 1); compare(pending("search").length, 0);
+      keyClick(Qt.Key_Tab); verify(input.activeFocus);
+      keyClick(Qt.Key_Escape); verify(!search.opened);
+    }
+    function test_results_can_be_clicked_or_browsed_with_arrows_in_a_narrow_panel() {
+      panel.width = 700; panel.height = 520;
+      start();
+      beeperData.respond("search", {items: history.slice(0, 30)});
+      keyClick(Qt.Key_Down); compare(search.index, 1); verify(!input.activeFocus);
+      keyClick(Qt.Key_Up); compare(search.index, 0);
+      keyClick(Qt.Key_Tab); verify(input.activeFocus);
+      keyClick(Qt.Key_J, Qt.ControlModifier); compare(search.index, 1);
+      for (let i = 0; i < 10; ++i) keyClick(Qt.Key_J);
+      compare(search.index, 11); compare(panel.messageIndex, -1);
+      const matches = findChild(panel, "beeperSearchResults");
+      tryVerify(() => matches.itemAtIndex(11)?.selected && matches.contentY > 0);
+      const row = matches.itemAtIndex(11);
+      verify(row.y >= matches.contentY && row.y + row.height <= matches.contentY + matches.height + 1);
+      mouseClick(row);
+      tryCompare(panel, "messageIndex", 18); verify(!input.activeFocus);
+      compare(pending("read").length, 0); compare(pending("send").length, 0);
+    }
+    function test_popup_pages_without_fetching_history_until_a_match_is_confirmed() {
+      start(); beeperData.respond("search", {items: [history[12]], hasMore: true, oldestCursor: "first"});
+      keyClick(Qt.Key_Tab); keyClick(Qt.Key_J);
+      compare(request("search").params.cursor, "first");
+      beeperData.respond("search", {items: [history[12]], hasMore: true, oldestCursor: "second"});
+      compare(request("search").params.cursor, "second");
+      beeperData.respond("search", {items: [oldMatch()]});
+      compare(search.results.length, 2); compare(search.index, 1);
+      compare(panel.messageIndex, -1); verify(!panel.locatingSearchResult);
+      compare(pending("messages").length, 0);
+      beeperData.hasOlderMessages = true; beeperData.oldestCursor = "real";
+      keyClick(Qt.Key_Return); compare(request("messages").params.cursor, "real");
+      beeperData.respond("messages", {items: [oldMatch()]});
+      tryVerify(() => panel.selectedMessage?.id === "old-match");
+    }
+    function test_no_results_and_failed_search_leave_the_query_editable() {
+      start("missing"); keyClick(Qt.Key_Tab);
+      beeperData.respond("search", {items: []});
+      tryVerify(() => input.activeFocus);
+      keyClick(Qt.Key_Down); keyClick(Qt.Key_J);
+      compare(search.query, "missingj");
+      request("search"); keyClick(Qt.Key_Tab);
+      beeperData.respond("search", null, {message: "offline"});
+      tryVerify(() => input.activeFocus); verify(!!search.errorText);
+      keyClick(Qt.Key_Return); request("search");
+      beeperData.respond("search", {items: [history[15]]});
+      tryCompare(panel, "messageIndex", 15);
+    }
+    function test_clicking_load_more_keeps_selection_and_does_not_jump() {
+      start(); beeperData.respond("search", {items: [history[28]], hasMore: true, oldestCursor: "another-page"});
+      const more = findChild(panel, "beeperSearchMore");
+      tryVerify(() => more?.visible); mouseClick(more);
+      compare(request("search").params.cursor, "another-page");
+      beeperData.respond("search", {items: [history[28], history[7]]});
+      compare(search.results.length, 2); compare(search.index, 0); compare(panel.messageIndex, -1);
+      keyClick(Qt.Key_Tab); keyClick(Qt.Key_J); keyClick(Qt.Key_Return);
+      tryCompare(panel, "messageIndex", 7);
+    }
     function test_search_occupies_history_space_only_while_open() {
       const column = findChild(panel, "beeperConversationColumn"), bar = findChild(panel, "beeperMessageSearchBar");
       const historyView = findChild(panel, "beeperMessages");

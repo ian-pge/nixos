@@ -790,10 +790,8 @@ ShellRoot {
         tryCompare(tooltip, "opened", true, 1500);
         compare(tooltip.text, "42%");
         verify(tooltip.y >= renderedDial.height, "Top widgets show their tooltips below the dial");
-        const tooltipShape = findChild(tooltip.background, "dialTooltipGlassShape");
-        verify(tooltipShape !== null, "Tooltips outside the capsules need their own compositor geometry");
-        verify(tooltipShape.visible && tooltipShape.width > 0 && tooltipShape.height > 0);
-        if (Quickshell.env("QS_TEST_GLASS_PLUGIN")) verify(tooltipShape.enabled);
+        verify(tooltip.background.visible && tooltip.background.width > 0 && tooltip.background.height > 0);
+        compare(tooltip.background.color, fixture.theme.surfaceRaised);
         if (Quickshell.env("QS_TOOLTIP_DIAGNOSTIC")) {
           const tip = findChild(renderedDial, "dialTooltip");
           const hoverPoint = renderedDial.mapToItem(bar.contentItem, 16, 16);
@@ -908,8 +906,7 @@ ShellRoot {
         for (const name of ["timePill", "datePill", "weatherPill"]) {
           const cell = findChild(bar.contentItem, name), label = findChild(cell, "notchLabel");
           fixture.stage = "calendar label " + name + ": " + label.font.pixelSize;
-          compare(label.font.pixelSize, name === "timePill" ? fixture.theme.barSize(14.4)
-            : name === "weatherPill" ? fixture.theme.barSize(12) : fixture.theme.barSize(11.2));
+          compare(label.font.pixelSize, fixture.theme.barSize(name === "timePill" ? 14.4 : 13));
           compare(label.font.bold, name === "timePill");
           verify(findChild(cell, "barCellOutline") === null);
         }
@@ -1383,13 +1380,11 @@ ShellRoot {
       compare(pill.value, 0); verify(pill.known);
       brightness.reset();
     }
-    function test_chat_weather_handoff_has_one_material_and_one_endpoint() {
+    function test_chat_weather_handoff_has_one_background_and_one_endpoint() {
       fixture.stage = "chat handoff: initialize";
       tryVerify(() => app.bars.length > 0);
       const bar = app.bars[0], capsule = bar.capsule, host = capsule.messengerHost;
       const bubble = findChild(host, "beeperBubble"), animation = findChild(bubble, "beeperBubbleReveal");
-      const capsuleGlass = findChild(capsule, "capsuleGlassShape");
-      const chatGlass = findChild(bubble, "beeperGlassShape");
       try {
         bubble.animate = false;
         app.coordinator.messenger.show(bar.monitorName);
@@ -1418,8 +1413,8 @@ ShellRoot {
             targetHeight: capsule.targetHeight, targetWidth: capsule.targetWidth,
             calendarOpacity: capsule.contentViews.calendar.opacity});
           verify(bubble.visible); verify(!capsule.drawBackground);
-          verify(!capsuleGlass.enabled);
-          verify(!(capsuleGlass.enabled && chatGlass.enabled));
+          compare(capsule.color.a, 0);
+          compare(bubble.surfaceItem.color, fixture.theme.background);
           verify(bubble.surfaceItem.height >= capsule.targetHeight);
           compare(capsule.width, bubble.surfaceItem.width);
           compare(capsule.height, bubble.surfaceItem.height);

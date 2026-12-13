@@ -47,11 +47,10 @@ Le masque d'entrée suit les capsules et le panneau réellement présenté ;
 l'espace transparent entre eux reste traversable aux clics. Le survol ne
 déplace pas les widgets ni leurs zones de clic.
 
-Dans le thème opaque, `DimmingPolicy` prend une décision commune par écran :
-assombrir si un special workspace, le chat ou un widget central autre que
-workspaces/volume/luminosité/notification/dictée/média est ouvert. La taille du widget
-n'intervient pas ; Bluetooth suit aussi cette règle. Notifications, dictée
-(enregistrement comme transcription) et indicateur lecture/pause ne demandent pas de voile.
+`DimmingPolicy` assombrit le fond de chaque écran où un special workspace,
+le chat ou un panneau central est ouvert. Les workspaces ordinaires et les
+indicateurs de volume, de luminosité, de notification, de dictée et de lecture
+multimédia sont exemptés.
 Une exception ne supprime jamais la demande d'un autre élément encore ouvert.
 Quand un special workspace est actif, Hyprland conserve son voile natif sous
 ses fenêtres : `PanelBackdrop` est immédiatement masqué, même pendant son fondu,
@@ -69,124 +68,25 @@ de zone exclusive. Le plein écran média garde ce même voile sous le chat,
 sans ajouter de fond ni modifier l'assombrissement à l'ouverture ou à la fermeture.
 La surface Wayland couvre toute la largeur pour ne laisser aucune bande claire
 sur les côtés ; `barContent` conserve les marges visuelles de 10 px.
-Liquid Glass reste inchangé : son rendu analytique élimine les pixels hors des
-régions de verre, donc ce voile non réfractif est désactivé dans ce mode.
 
-Les indicateurs forment une seule rangée en haut, y compris à l'intérieur
-des groupes : batteries et quotas GPT/Claude/Gemini à gauche ; mises à jour,
-connectivité (micro, notifications, Bluetooth, Wi-Fi), stockage, luminosité,
-son et système à droite. Les batteries ajoutent des cadrans horizontalement. La luminosité
-précède le son. Les mises à jour et le stockage restent des capsules autonomes,
-avec le même espacement que les autres groupes et la marge supérieure
-(`barTopInset`, 12 px à l'échelle actuelle). Un seul `GlassShape` appartient
-à chaque bloc, les cellules internes gardant leurs propres zones de clic et de
-molette. Date, heure et météo occupent une encoche centrée au bord inférieur de
-chaque écran, sans contour ni espace réservé dans Hyprland. Elle peut recouvrir
-les fenêtres. Son fond reprend les épaules concaves de l'encoche haute, retournées
-verticalement ; le texte reste droit. L'encoche partage la hauteur et l'échelle
-des autres widgets, y compris pour ses textes et sa pastille. La date française et la météo encadrent une
-pastille d'heure cyan électrique (`#00f5ff`), avec texte noir sur cyan et fond
-noir pur autour. L'heure est exactement centrée dans l'encoche, avec deux zones
-latérales de largeur égale pour la date et la météo. Sa pastille a des extrémités
-en demi-cercles. Elle est une seule cible de survol et de clic ouvrant
-le calendrier ; ses cellules sont uniquement visuelles. Bluetooth, Wi-Fi, micro et notifications
-gardent chacun leur sélection circulaire, sans teinter tout le bloc réseau.
-Le volume et la luminosité partagent leur fond, mais seule la sélection du
-cadran concerné s'allume pendant un réglage ou l'ouverture de son panneau,
-uniquement sur l'écran ciblé. Le fond du bloc commun reste inchangé.
-Les mises à jour ont un cercle continu atténué (`barTrackOpacity`, identique à
-la piste vide d'une jauge) de leur couleur autour de la capsule entière, en
-retrait du fond avec la même marge et la même épaisseur que les cadrans. Il réutilise la région de verre du fond,
-sans contour autour de chaque icône. Les icônes et logos des blocs partagent
-la taille `barIconSize` de `Theme.js`.
-Les pastilles de workspace ont une marge compacte sur les quatre
-côtés, y compris pour le workspace spécial. Leur hauteur intérieure est déduite
-de la hauteur de la capsule moins deux marges, sans arrondi indépendant : les
-demi-cercles intérieur et extérieur restent ainsi concentriques aux extrémités.
-La capsule calendrier utilise une typographie compacte avec l'heure en gras. La connectivité garde son fond
-commun sans liseré global : micro, notifications et Bluetooth ont un cercle
-continu atténué (`barTrackOpacity`, comme la piste vide d'une jauge), et le Wi-Fi utilise un cadran (`BarDial`) dont l'anneau suit la puissance du signal
-(plein en Ethernet, piste pointillée hors connexion), de même diamètre
-et épaisseur que les cadrans voisins, sans région de verre supplémentaire.
-Les cercles et icônes de connectivité gardent leur bleu, atténué à 45 % quand
-Bluetooth est éteint, le réseau hors connexion, le micro coupé/indisponible
-ou le mode Ne pas déranger actif. Une connexion Ethernet reste pleinement
-colorée. L'icône Bluetooth de la barre dépend uniquement de l'alimentation de
-l'adaptateur : normale s'il est activé, barrée s'il est éteint ou absent. Le nombre
-d'appareils connectés et les annonces BLE passives n'interviennent pas.
-Les icônes barrées et les zones de clic restent présentes ; le survol
-conserve son accent normal pour que ces commandes restent faciles à trouver.
-Les sélections des capsules autonomes sont en retrait du bord,
-avec la même marge que les cadrans. Toutes utilisent le même voile d'accent,
-défini dans `Theme.js`, par-dessus le fond existant ; le survol ne remplace pas
-le matériau du bloc. Les accents propres à chaque catégorie sont conservés.
-Il n'y a plus de largeur réservée sur les côtés. La réserve supérieure reste fixe
-quand les périphériques changent. `Theme.barGroupHeight` définit la hauteur de
-référence, partagée par les workspaces et le notch calendrier du bas. Les courbes
-du notch reprennent le rayon des capsules du haut, avec des épaules concaves au
-raccord de l'écran. Les workspaces et panneaux
-centraux sont centrés sur l'écran physique, indépendamment de la largeur des groupes latéraux.
-Les infobulles s'ouvrent sous les cadrans. `Bar.capsuleTopInset` fournit la même
-origine verticale aux panneaux centraux et à la messagerie, y compris pendant
-leurs transitions. Chaque capsule conserve sa propre région d'entrée ; les
-espaces entre elles restent traversables aux clics.
-Les marges latérales sont de 10 pixels logiques sur chaque écran, comme les
-marges extérieures des fenêtres Hyprland en mosaïque.
+Les groupes latéraux changent de largeur quand un périphérique apparaît ou
+disparaît. La réserve supérieure doit rester fixe et la capsule centrale doit
+rester centrée sur l'écran physique. Chaque cellule conserve sa propre zone
+de clic et de molette dans son bloc. Les badges
+des écouteurs et des quotas se superposent au cadran sans déplacer leurs voisins.
 
-CPU, charge GPU, VRAM, RAM, stockage, batteries, son et luminosité affichent leur niveau dans
-un cadran complet autour de l'icône. La piste couvre toujours le tour entier ;
-la partie remplie part de midi et grandit dans le sens horaire avec la valeur.
-La VRAM est le rapport mémoire graphique utilisée / totale, distinct de la
-charge du GPU. Les compteurs CPU/GPU/VRAM/RAM utilisent les mesures numériques fraîches ; un GPU
-éteint ou une mesure périmée reste inconnu, sans afficher un faux zéro. Les
-blocs de cadrans ont les mêmes marges horizontales et verticales ; les coins
-restent arrondis autour de la grille, et un cadran seul a un fond rond.
-Une mesure absente reste distincte
-de zéro (piste pointillée et icône atténuée), et chaque batterie conserve sa
-propre couleur d'état. Le survol affiche seulement le pourcentage (`42%`), ou
-un tiret pour une mesure inconnue. Les noms et états détaillés restent accessibles
-aux technologies d'assistance, sans changer la largeur des blocs.
-Le fond de l'infobulle déclare son propre `GlassShape` : il sort des capsules
-de la barre. Sans cette géométrie, le compositeur Liquid Glass élimine ses pixels,
-même si Qt indique `visible` et `opened`. Vérifier aussi le rendu avec le plugin
-chargé dans le compositeur de test, pas seulement l'état QML.
+Une mesure absente ou périmée reste inconnue, y compris quand le GPU est éteint.
 
-Le cadran des Pixel Buds porte une petite coche lorsque leur connexion audio
-au PC est établie : adresse Bluetooth configurée, appareil connecté et sortie
-audio Bluetooth présente dans PipeWire. Il ne suffit pas de recevoir une annonce
-de batterie. La coche reste présente en pause, même si une autre sortie est celle
-par défaut ; elle n'indique pas qu'un morceau joue. `DialBadge` est partagé avec
-les compteurs de quota : tous utilisent une petite bulle compacte en surimpression
-sur le cadran (en haut à droite pour la coche audio, en bas à droite en lavande
-`usageAccent` pour les crédits de reset afin de dégager la tranche 12h–3h). Aucun badge n'ajoute de largeur : les espaces, les
-comptes à rebours et les widgets voisins ne bougent pas selon sa présence.
-La coche ne modifie ni le pourcentage du boîtier ni les alertes de batterie.
-Les propriétés PipeWire des sorties sont suivies par le tracker natif existant,
-sans commande périodique, découverte Bluetooth ou modification du routage audio.
+La largeur des panneaux dépend de la fenêtre et du plafond défini dans
+`CentralCapsule`, indépendamment du nombre de workspaces. Le calendrier a son
+propre plafond pour sa grille de sept colonnes. Mesurer chaque panneau à sa
+largeur cible évite les changements de ligne pendant l'animation. Les capsules
+compactes suivent `Theme.barSize`. La forme d'onde du chat conserve une échelle
+indépendante de celle de la dictée.
 
-Le plafond des widgets centraux vient de `CentralCapsule.panelWidth`, borné par
-la largeur de la fenêtre. Il reste indépendant du nombre de workspaces : les
-boutons d'un écran ne doivent pas rétrécir les panneaux détaillés.
-Seul le calendrier a son propre plafond, `CentralCapsule.calendarPanelWidth`
-(460 px, lui aussi borné par la fenêtre) : sa grille de sept colonnes, la météo
-et les lignes de l'agenda Google y gagnent en lisibilité.
-Mesurer le contenu à sa largeur cible, pas à
-sa largeur animée : sinon les retours à la ligne font gonfler puis rétrécir les
-notifications et panneaux pendant leur ouverture.
-
-Les capsules centrales sur une seule ligne, hors workspaces compacts, suivent `Theme.barSize`, comme la
-barre : hauteur de 41 px à l'échelle actuelle (115 %), avec contenu, marges et largeur
-utile proportionnés. Volume, luminosité, musique, dictée et Bluetooth suivent cette
-règle ; Wi-Fi et updates ne l'appliquent qu'à leur état compact. Le speed test,
-les listes détaillées, le calendrier, le système, le stockage, les lanceurs et
-les notifications conservent leur échelle, sous le plafond central défini par `CentralCapsule.panelWidth` (le calendrier
-sous `calendarPanelWidth`).
-Ne pas agrandir ces panneaux ni ajouter un défilement pour aligner une capsule.
-La forme d'onde du chat garde son échelle indépendante de celle de la dictée en barre.
-
-En plein écran, toute la barre du moniteur concerné monte en couche Overlay.
-Elle redescend après la fin de la fermeture, sans changer sa géométrie ni sa
-réserve. Il n'existe pas d'OSD indépendant à instancier pour ce cas.
+La surface reste en couche Overlay. En plein écran, la barre se masque après
+la fermeture du dernier panneau. Changer de couche à chaud pouvait bloquer les
+animations quand le compositeur cessait d'envoyer les rappels de rendu.
 
 ### Animation commune
 
@@ -236,8 +136,8 @@ masquer ou désactiver une vue termine ses animations.
 `BeeperBubble` part du rectangle de la capsule. L'ouverture fige ce rectangle
 avant de changer de mode ; la fermeture rejoint la destination actuelle.
 Pour passer du chat à un panneau, établir d'abord le panneau cible, puis
-fermer le chat. Une seule surface peint le verre jusqu'au relais au même
-rectangle final. Deux fonds ou une seconde animation de hauteur produiraient
+fermer le chat. La bulle dessine le fond jusqu'à ce que le panneau atteigne
+sa taille finale. Deux fonds ou une seconde animation de hauteur produiraient
 un dernier mouvement parasite.
 Les animations de taille de la capsule pilotent ses dimensions intermédiaires,
 pas les dimensions empruntées au chat. Au relais, une ancienne animation de
@@ -254,9 +154,7 @@ est conservé à l'ouverture ; le widget entrant utilise le fondu du chat à la
 fermeture, sans lui superposer un second fondu. La géométrie de destination
 reste indépendante de ce rectangle animé pour éviter une boucle de taille.
 
-Pendant la fermeture, désactiver le contenu, pas son conteneur visuel :
-le collecteur de `GlassShape` ignore les éléments désactivés, même par un
-parent, ce qui ferait disparaître le verre avant la fin du trajet.
+La fermeture désactive immédiatement les interactions avec le contenu du chat.
 Les workspaces restent masqués jusqu'au retour réel à la capsule, y compris
 lorsqu'un OSD apparaît puis expire pendant que le chat est ouvert.
 
@@ -266,59 +164,24 @@ cohérentes. Son contenu garde sa mise en page finale pendant la transformation.
 
 ### Encoche du bas et Gemini
 
-L'encoche noire date/heure/météo est une seule surface (`BottomNotch`) qui
-possède sa géométrie, son fond à épaules concaves et son `GlassShape`.
-`CalendarNotch` n'y est qu'un contenu sans fond. Ouvrir Gemini agrandit cette
-surface vers le haut, bord inférieur fixe, avec le langage de la capsule centrale :
-taille OutCubic de `Morph.duration`, fondus temporels `Morph.incoming/outgoing`
-qui repartent des opacités affichées, `MorphScale` indépendant sur chaque axe.
-Le panneau est mis en page à sa taille finale ; ne jamais le faire suivre les
-bords animés. Le clic gauche reste le calendrier, le clic droit et Cmd+I ouvrent
-Gemini. Le masque d'entrée suit la surface animée. La rangée date/heure/météo reste toujours à sa taille naturelle contre le bord,
-sous le chat. Pendant que Gemini pilote Chrome (`AssistantController.compact`), une ligne
-centrée de `Theme.barSize(26)` s'ajoute au-dessus, à la largeur de l'encoche,
-sans clavier ni assombrissement. Elle montre la dernière action Chrome jusqu'à la
-suivante : une icône Lucide et un accent Catppuccin par type d'action
-(`Format.browserActions` : clic, survol, navigation, saisie, lecture, capture, attente,
-script ; le chat garde une seule icône sarcelle pour toutes les étapes Chrome), le résumé de Gemini, puis son statut comme sur
-les étapes du chat (spinner pendant l'action, puis coche, croix ou tiret). Cmd+I bascule entre elle et le chat, qui se
-rouvre sur la réponse à la fin.
+`BottomNotch` possède le fond et le masque d'entrée animé.
+L'encoche grandit vers le haut. `CalendarNotch` garde sa taille naturelle sur
+le bord inférieur et le panneau de conversation est mesuré à sa taille finale.
+Pendant le pilotage de Chrome, la dernière action reste visible dans l'encoche
+compacte sans prendre le clavier ni assombrir le bureau.
 
-Un `AssistantData` et un processus `quickshell-assistant` servent toute la
-session ; chaque écran n'active que sa vue. Fermer l'encoche n'interrompt pas une
-réponse. Le chat passe par ACP : Antigravity (`agy acp`) pour Gemini, avec les outils
-Google Workspace fournis par le pont MCP local `quickshell-workspace-mcp`, et pi
-(`pi-acp`) pour Qwen 4, chacun lancé à la demande dans son dossier de session
-dédié (`sessions/gemini/`, `sessions/qwen/`). Pas de
-barre d'en-tête : une conversation vide affiche au centre le logo du modèle, son
-nom et le mode actif. Le bouton de reset (balai, `Ctrl+S`) réinitialise la
-conversation et sa session ACP en conservant le brouillon. `Ctrl+Tab` (ou `Ctrl+Shift+Tab`) passe de Gemini à **Qwen 4**
-(Sky, logo Qwen monochrome de lobe-icons), qui tourne en local avec pi via
-`pi-acp` : chaque modèle garde sa conversation et son brouillon, et le choix est
-mémorisé par le backend. Le sélecteur de mode est un gros point à droite du
-champ de saisie, raccourci d'autant (`Ctrl+L` ou clic), vert pour le mode rapide
-et rouge pour le mode approfondi. Pour Gemini : **Gemini 4 Hydrogen** (`low`,
-défaut) ou **Gemini 4 Neon** en réflexion poussée (`xhigh`). Pour Qwen, dont le
-modèle ne fait qu'activer ou couper sa réflexion : sans réflexion (`off`,
-défaut) ou avec (`high`). Le basculement met à jour `thought_level`, et aussi
-`model` pour Gemini, sur la session ACP active via
-`session/set_config_option`. Lorsqu'une action demande validation
-(`session/request_permission`), le chat est flouté en arrière-plan et une carte
-centrée affiche l'action proposée (`Entrée` accepte, `Échap` refuse, sans texte
-d'instructions).
-L'encoche et la messagerie sont exclusives,
-comme l'encoche et les panneaux clavier du haut ; les retours passifs (volume, luminosité, notifications, média, dictée)
-coexistent. Le focus suit la règle du chat : `HyprlandFocusGrab` sans lien avec
-la visibilité, un clic extérieur rend le clavier sans fermer.
+Un seul `AssistantData` et un processus `quickshell-assistant` servent tous les
+écrans. Fermer l'encoche laisse la réponse en cours se terminer. Chaque modèle
+conserve sa session ACP et son brouillon. Une réinitialisation invalide les
+pages en vol. Un fragment ancien ne doit jamais remplacer une révision récente.
 
-Les messages arrivent en HTML produit par le backend : Goldmark pour les réponses,
-texte échappé pour ceux de l'utilisateur. Un seul lecteur Qt natif sélectionnable
-les affiche ; la recherche ne surligne que les nœuds texte. Une sélection active
-conserve sa révision affichée jusqu'à sa libération pour que le streaming ne
-déplace pas le texte copié. Les snapshots sont révisionnés : un fragment ancien
-ne remplace jamais un état plus récent, et une réinitialisation invalide les pages
-en vol. L'historique ancré en bas suit le streaming ; un geste vers le haut libère
-l'ancre, et une page plus ancienne conserve la position de lecture.
+L'encoche et les panneaux clavier du haut, y compris Beeper, sont exclusifs.
+Les indicateurs passifs restent disponibles. Un clic extérieur rend le clavier
+sans fermer le chat. Le `HyprlandFocusGrab` reste donc indépendant de la visibilité.
+
+La sélection fige le texte affiché pendant le streaming pour que le contenu
+copié reste stable. Un défilement vers le haut libère l'ancre de fin. Charger
+une page plus ancienne conserve la position de lecture.
 
 Les corrections orthographiques de la messagerie et de l'extension Chrome passent
 aussi par `quickshell-assistant` : `Ctrl+Alt+Tab` vers Qwen 4 local (llama.cpp) et
@@ -326,7 +189,7 @@ aussi par `quickshell-assistant` : `Ctrl+Alt+Tab` vers Qwen 4 local (llama.cpp) 
 seul, sans historique, et n'est appliqué qu'au brouillon, curseur et focus
 inchangés.
 
-## Couleurs et verre
+## Couleurs et icônes
 
 Les pictogrammes d'interface passent par `ui/Icon.qml` et le catalogue Lucide
 local. Les contrôleurs retournent des noms sémantiques (`wifi`, `volume-x`,
@@ -351,17 +214,8 @@ distinguer une valeur indisponible de zéro. Les images et icônes fournies par
 les applications gardent leurs couleurs. Le thème des bordures Hyprland est
 indépendant de celui de Quickshell.
 
-`GlassState.enabled` dépend de la disponibilité du plugin. Le repli opaque
-doit rester lisible : ne pas rendre `Theme.background` transparent globalement,
-car il sert aussi au texte inversé. `GlassShape` appartient au rectangle qui
-porte les transformations et suit son rayon. Après une modification du module
-C++, redémarrer le runtime déployé ; un rechargement QML ne recharge pas ce module.
-
-Les sélections internes réutilisent `SelectionSurface` et le verre existant.
-Elles ne sont pas une deuxième vitre : pas de `GlassShape`, de flou ou de shader
-par ligne. Les sélections pleines inversent le texte pour le contraste ; les
-teintes translucides gardent leurs libellés clairs. Le liseré tournant et les
-reflets synthétiques de bord ont été retirés volontairement.
+Les sélections internes utilisent `SelectionSurface`. Sur les lignes remplies
+avec une couleur d'accent, le texte reprend `Theme.background` pour le contraste.
 
 ## Messagerie
 
@@ -472,7 +326,7 @@ avant la réponse au marquage.
 La sélection et son brouillon changent immédiatement, mais le chargement de
 l'historique attend une courte pause de navigation. Cela évite de construire
 les conversations traversées pendant une répétition de touche. Une cible
-explicite, telle qu'une notification, contourne ce délai. Chaque requête porte
+explicite (clic, résultat de recherche ou notification) contourne ce délai. Chaque requête porte
 sa génération pour rejeter les réponses périmées.
 
 Les curseurs API restent opaques : ne pas en fabriquer depuis un identifiant
@@ -581,8 +435,8 @@ secondes, celles de Qt Multimedia en millisecondes.
 
 Sur cette machine NVIDIA/Wayland, le chemin VAAPI d'export des textures peut
 bloquer le shell. Le runtime choisit donc le décodage logiciel FFmpeg
-(`QT_FFMPEG_DECODING_HW_DEVICE_TYPES=,`), tout en gardant le rendu Qt Quick et
-Liquid Glass sur GPU. Vérifier des pixels réellement décodés et l'arrêt des
+(`QT_FFMPEG_DECODING_HW_DEVICE_TYPES=,`) et le rendu Qt Quick sur GPU.
+Vérifier des pixels réellement décodés et l'arrêt des
 lecteurs avec le harnais `--video` ; `PlayingState` seul ne prouve rien.
 
 Les photos attendent d'être prêtes avant le trajet depuis leur vignette.
@@ -911,37 +765,14 @@ Claude expirés ou pas encore actifs sont exclus. Un badge lavande (`usageAccent
 affiche les nombres strictement positifs, sans masquer le début de l'anneau (12h–3h). Gemini n'a pas de solde de resets :
 son snapshot n'a pas de `resetCredits`, ni badge ni ligne dans le libellé. Une lecture Claude en échec affiche
 `?` et une infobulle explicite ; un zéro confirmé n'affiche rien. Ces badges opaques
-restent dans les bornes de rendu du bloc, sans région de verre superposée,
+restent dans les bornes de rendu du bloc
 et n'ajoutent aucune largeur ni décalage au compte à rebours.
 Ils sont informatifs et ne déclenchent aucune réinitialisation.
 
-Les quotas sont trois cadrans permanents : un quota principal Codex (la semaine
-si elle existe), puis un cadran à double anneau pour Claude (tous modèles) et
-un pour Gemini. Les fenêtres sont identifiées par les données du protocole et
-non leur libellé traduit. Sur un double anneau, l'anneau extérieur est la
-fenêtre de cinq heures (lavande, `usageAccent`) et l'anneau intérieur, plus
-fin, la semaine (Pink, `usageWeekAccent`, utilisé par aucun autre widget de la barre) ; le logo passe à 13 unités pour
-dégager l'anneau intérieur. Un anneau épuisé passe en rouge.
-Les cadrans montrent le pourcentage restant. Une seule rangée présente
-GPT/Codex, Claude puis Gemini, avec à droite de chaque logo
-les comptes à rebours du reset automatique : jours arrondis au plus proche dès
-24 heures, heures et minutes uniquement en dessous de 24 heures (`4h05`).
-Tous les comptes à rebours utilisent la même taille de police (13 unités à l’échelle de la barre).
-GPT affiche une ligne. Les doubles anneaux empilent deux lignes, cinq heures en haut et semaine en bas, chacune dans la couleur de son
-anneau. Pas de réduction automatique. L'horloge partagée le recalcule chaque
-minute. Sans date future de reset, la ligne concernée disparaît et l'autre reste centrée. Le compte à rebours
-apparaît automatiquement dès que le fournisseur donne une échéance future. Chaque
-cellule ajuste sa largeur au texte visible ; sans compte à rebours, elle ne réserve
-que la largeur du cadran. Le fond du widget suit ces dimensions. Deux lignes
-empilées dans la dernière cellule atteignent l'extrémité arrondie : cette cellule
-garde alors une marge droite de 7 unités au lieu de 2, pour rester aussi loin de
-la courbe que le premier cadran l'est de l'autre extrémité.
-Le survol affiche uniquement le pourcentage restant, ou les deux pour un double
-anneau (`5 h : 66%` puis `Semaine : 94%`). La date exacte du prochain
-reset et les erreurs de lecture restent dans le libellé d'accessibilité. Une fenêtre
-expirée reste inconnue jusqu'à confirmation du serveur. Aucun panneau central
-`usage` n'est instancié. Ces jauges sont
-consultables au survol uniquement : aucune action au clic et curseur normal.
+Les fenêtres de quota sont identifiées par les champs du protocole, indépendamment
+de la langue des libellés. Une fenêtre expirée reste inconnue jusqu'à confirmation
+du serveur. Une échéance absente ne réserve aucune largeur. Les cadrans sont
+informatifs et ne déclenchent aucune action au clic.
 
 Les pourcentages sont arrondis à l'inférieur : 100 % doit signifier réellement
 atteint. Un contrôleur partagé lit au démarrage puis toutes les cinq minutes,

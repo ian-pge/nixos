@@ -22,7 +22,6 @@ Item {
   readonly property bool animatedPicture: kind === "gif" || !!attachment.isSticker
     || /image\/(webp|apng)/i.test(attachment.mimeType || attachment.mime || "")
     || /\.(gif|webp|apng)(?:[?#]|$)/i.test(sourceUrl)
-  readonly property var fileStyle: Format.attachmentFileStyle(attachment)
   readonly property var sharedAudio: kind === "audio" ? beeperData?.audioPlayback || null : null
   readonly property string effectiveAudioKey: audioKey || JSON.stringify(["attachment", attachment.id || attachment.path || Format.attachmentSource(attachment)])
   readonly property bool currentAudio: sharedAudio !== null && sharedAudio.key === effectiveAudioKey
@@ -37,7 +36,7 @@ Item {
   readonly property bool playWhenReady: sharedAudio ? currentAudio && sharedAudio.playWhenReady : inlinePlayWhenReady
   property string errorText: ""
   readonly property bool sourceReady: /^(file:|https?:|data:)/.test(sourceUrl)
-  readonly property var waveform: beeperData?.waveforms?.[JSON.stringify(sourceUrl)] || null
+  readonly property var waveform: kind === "audio" ? beeperData?.waveforms?.[JSON.stringify(sourceUrl)] || null : null
   readonly property var waveformPeaks: beeperData?.demo ? attachment.previewWaveform || [] : waveform?.peaks || []
   // Waveform analysis also supplies the total before the shared player opens this voice note.
   readonly property real fallbackDuration: (attachment.duration || 0) * 1000 || (kind === "audio" ? waveform?.durationMs || 0 : 0)
@@ -54,7 +53,7 @@ Item {
   }
   readonly property real aspectRatio: naturalSize.width / naturalSize.height
   implicitWidth: visual ? Math.max(kind === "video" ? 240 : 0, Math.min(naturalSize.width, maximumVisualHeight * aspectRatio))
-    : kind === "audio" ? 392 : fileRow.implicitWidth
+    : kind === "audio" ? 392 : fileRow.item?.implicitWidth || 0
   signal previewRequested(var attachment, var sourceItem)
   // The painted image may be letterboxed inside this item. Capture these
   // bounds once when opening/closing; never resize a decoder during a morph.
@@ -65,7 +64,7 @@ Item {
   }
   readonly property bool previewReady: imageLoader.item?.status === Image.Ready
   implicitHeight: Math.max(visual ? Math.min(maximumVisualHeight, naturalSize.height, width / aspectRatio) : kind === "audio" ? 48 : 64,
-    mediaDownloading || mediaError ? statusColumn.implicitHeight : 0)
+    statusColumn.item?.implicitHeight || 0)
   clip: true
 
   function requestPreview() {
@@ -153,9 +152,12 @@ Item {
   function requestWaveform() {
     if (kind === "audio" && visible && playbackEnabled && renderEnabled && !downloading && !errorText && sourceUrl) beeperData?.ensureWaveform(sourceUrl);
   }
-  onSourceUrlChanged: { Qt.callLater(requestWaveform); Qt.callLater(playPendingMedia); }
+  onSourceUrlChanged: {
+    if (kind === "audio") Qt.callLater(requestWaveform);
+    if (inlinePlayWhenReady) Qt.callLater(playPendingMedia);
+  }
   Connections {
-    target: root.beeperData
+    target: root.kind === "audio" && root.renderEnabled ? root.beeperData : null
     function onConnectedChanged() { Qt.callLater(root.requestWaveform); }
   }
   onRenderEnabledChanged: if (renderEnabled) { resolveIfNeeded(); requestWaveform(); } else { openWhenReady = false; pauseInline(); }
@@ -282,7 +284,9 @@ Item {
         audioOutput: AudioOutput { device: mediaDevices.defaultAudioOutput }
         videoOutput: video
         loops: root.attachment.isGif ? MediaPlayer.Infinite : 1
-        autoPlay: !!root.attachment.isGif && !root.expanded && root.playbackEnabled && root.visible
+        // Qt's autoPlay can leave a restored GIF loaded but stopped.
+        onMediaStatusChanged: if (mediaStatus === MediaPlayer.LoadedMedia && root.attachment.isGif
+          && !root.expanded && root.playbackEnabled && root.visible && root.renderEnabled) play()
         onPlaybackStateChanged: if (playbackState === MediaPlayer.PlayingState) root.inlinePlayWhenReady = false
         onErrorOccurred: (error, errorString) => { root.inlinePlayWhenReady = false; root.errorText = errorString; }
       }
@@ -315,36 +319,42 @@ Item {
       }
     }
   }
-  RowLayout {
+  Loader {
     id: fileRow
-    visible: root.kind === "file" && !root.downloading && !root.errorText
     anchors.fill: parent
-    spacing: 12
-    Icon {
-      objectName: "beeperAttachmentIcon"
-      size: 32; name: root.fileStyle.icon
-      // A darker version keeps the same file color legible on sent bubbles.
-      color: root.accentBackground ? Qt.darker(Theme.beeperAttachmentColors[root.fileStyle.kind], 2.6)
-        : Theme.beeperAttachmentColors[root.fileStyle.kind]
-    }
-    ColumnLayout {
-      Layout.fillWidth: true
-      Text { Layout.fillWidth: true; text: root.attachment.fileName || "Attachment"; elide: Text.ElideMiddle; color: root.accentBackground ? Theme.background : Theme.foreground; font { family: "Ubuntu Nerd Font"; pixelSize: Theme.beeperFont.control } }
-      Text {
-        objectName: "beeperAttachmentDetails"
-        text: [root.fileStyle.label, Format.bytes(root.attachment.fileSize || root.attachment.size)].filter(Boolean).join(" · ")
-        color: root.accentBackground ? Theme.background : Theme.secondary
-        font { family: "Ubuntu Nerd Font"; pixelSize: Theme.beeperFont.secondary }
+    active: root.kind === "file"
+    visible: !root.downloading && !root.errorText
+    sourceComponent: RowLayout {
+      id: file
+      readonly property var style: Format.attachmentFileStyle(root.attachment)
+      spacing: 12
+      Icon {
+        objectName: "beeperAttachmentIcon"
+        size: 32; name: file.style.icon
+        // A darker version keeps the same file color legible on sent bubbles.
+        color: root.accentBackground ? Qt.darker(Theme.beeperAttachmentColors[file.style.kind], 2.6)
+          : Theme.beeperAttachmentColors[file.style.kind]
       }
+      ColumnLayout {
+        Layout.fillWidth: true
+        Text { Layout.fillWidth: true; text: root.attachment.fileName || "Attachment"; elide: Text.ElideMiddle; color: root.accentBackground ? Theme.background : Theme.foreground; font { family: "Ubuntu Nerd Font"; pixelSize: Theme.beeperFont.control } }
+        Text {
+          objectName: "beeperAttachmentDetails"
+          text: [file.style.label, Format.bytes(root.attachment.fileSize || root.attachment.size)].filter(Boolean).join(" · ")
+          color: root.accentBackground ? Theme.background : Theme.secondary
+          font { family: "Ubuntu Nerd Font"; pixelSize: Theme.beeperFont.secondary }
+        }
+      }
+      BeeperButton { objectName: "beeperOpenFile"; text: "Open"; prominent: root.accentBackground; accent: root.accent; onClicked: root.openFile() }
     }
-    BeeperButton { text: "Open"; prominent: root.accentBackground; accent: root.accent; onClicked: root.openFile() }
   }
-  Rectangle {
-    anchors.fill: parent; visible: root.mediaDownloading || !!root.mediaError
-    color: "transparent"
-    Column {
-      id: statusColumn
-      anchors.centerIn: parent; width: parent.width - 20; spacing: 5
+  Loader {
+    id: statusColumn
+    anchors.centerIn: parent
+    width: Math.max(0, parent.width - 20)
+    active: root.mediaDownloading || !!root.mediaError
+    sourceComponent: Column {
+      spacing: 5
       Text { width: parent.width; text: root.mediaDownloading ? "Loading…" : root.mediaError; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter; color: root.accentBackground ? Theme.background : Theme.secondary; font { family: "Ubuntu Nerd Font"; pixelSize: Theme.beeperFont.secondary } }
       BeeperButton { anchors.horizontalCenter: parent.horizontalCenter; visible: !root.mediaDownloading; text: "Retry"; prominent: root.accentBackground; accent: root.accent; onClicked: { if (root.sharedAudio) root.play(); else { root.errorText = ""; root.resolve(); } } }
     }

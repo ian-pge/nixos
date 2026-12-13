@@ -22,7 +22,7 @@ ShellRoot {
     bubble = create("shell/BeeperBubble", window.contentItem, {
       width: Qt.binding(() => window.width), height: Qt.binding(() => window.height),
       sourceWidth: Qt.binding(() => center.width), sourceHeight: Qt.binding(() => center.height),
-      expanded: true, animate: false, glassEnabled: false
+      expanded: true, animate: false
     });
     panel = create("features/messenger/BeeperPanel", bubble.contentItem, {
       width: Qt.binding(() => bubble.panelWidth), height: Qt.binding(() => bubble.panelHeight),
@@ -93,7 +93,6 @@ ShellRoot {
     }
     function cleanup() { if (results.failed) console.error("FAILED", qtest_results.functionName, fixture.stage); }
     function init() {
-      bubble.glassEnabled = false;
       bubble.animate = false;
       bubble.expanded = false;
       window.width = 1440; window.height = 1080;
@@ -289,7 +288,7 @@ ShellRoot {
     function test_rounding_matches_the_source_capsule_and_other_panels() {
       for (const [height, radius] of [[36, 18], [42, 21], [260, 21]]) {
         const fresh = fixture.create("shell/BeeperBubble", window.contentItem,
-          {width: 1440, height: 1080, sourceHeight: height, animate: false, glassEnabled: false});
+          {width: 1440, height: 1080, sourceHeight: height, animate: false});
         try {
           compare(fresh.surfaceItem.radius, radius);
           fresh.expanded = true;
@@ -325,23 +324,6 @@ ShellRoot {
       compare(bubble.capsuleWidth, capsuleWidth); compare(bubble.capsuleHeight, capsuleHeight);
       tryCompare(bubble, "progress", 1, 800);
     }
-    function test_glass_material_survives_until_the_last_closing_frame() {
-      bubble.glassEnabled = true;
-      const glass = findChild(bubble, "beeperGlassShape");
-      verify(glass.enabled); verify(glass.visible);
-      bubble.animate = true;
-      bubble.expanded = false;
-      verify(bubble.visible); verify(glass.enabled);
-      verify(!bubble.contentItem.enabled, "Closing must stop input, not rendering");
-      wait(100);
-      verify(bubble.animating); verify(bubble.progress > 0);
-      verify(glass.enabled); verify(glass.visible);
-      compare(glass.width, bubble.surfaceItem.width);
-      compare(glass.height, bubble.surfaceItem.height);
-      tryCompare(bubble, "visible", false, 1000);
-      verify(!glass.visible); verify(!glass.enabled);
-      bubble.glassEnabled = false;
-    }
     function test_interrupted_close_reverses_without_jump() {
       bubble.animate = true;
       bubble.expanded = false; wait(110);
@@ -370,7 +352,7 @@ ShellRoot {
     }
     function test_first_open_of_new_bubble() {
       const fresh = fixture.create("shell/BeeperBubble", window.contentItem,
-        {width: 1440, height: 1080, glassEnabled: false});
+        {width: 1440, height: 1080});
       wait(30);
       compare(fresh.progress, 0); verify(!fresh.visible);
       fresh.expanded = true;

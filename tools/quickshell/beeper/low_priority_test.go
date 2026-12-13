@@ -102,14 +102,15 @@ func TestCatalogAndUnreadCountsFollowNativePriorityAcrossRestarts(t *testing.T) 
 			Items        []object `json:"items"`
 			OldestCursor string   `json:"oldestCursor"`
 		}
-		if err := json.Unmarshal(result.(json.RawMessage), &page); err != nil || len(page.Items) != 1 || boolField(page.Items[0], "isLowPriority") != value || page.OldestCursor != "opaque + /&" {
+		encoded, _ := json.Marshal(result)
+		if err := json.Unmarshal(encoded, &page); err != nil || len(page.Items) != 1 || boolField(page.Items[0], "isLowPriority") != value || page.OldestCursor != "opaque + /&" {
 			t.Fatalf("native catalog was changed: %#v, %v", page, err)
 		}
 		states, err := b.chatStates(b.ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		encoded, _ := json.Marshal(states)
+		encoded, _ = json.Marshal(states)
 		if err := json.Unmarshal(encoded, &page); err != nil || len(page.Items) != 1 || boolField(page.Items[0], "isLowPriority") != value {
 			t.Fatalf("confirmed state did not follow native priority: %#v", states)
 		}
@@ -204,7 +205,7 @@ func TestLowPriorityNotificationsOnlyAllowMentionsAndOwnReplies(t *testing.T) {
 			for key, value := range tc.message {
 				message[key] = value
 			}
-			b.considerMessage(b.ctx, "chat", message, time.Now().Add(-time.Minute))
+			b.considerMessages(b.ctx, "chat", time.Now().Add(-time.Minute), message)
 			if (n.count() == 1) != tc.wantNotify {
 				t.Fatalf("unexpected notification count: %d", n.count())
 			}

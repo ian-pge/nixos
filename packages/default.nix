@@ -2,8 +2,7 @@
   inputs,
   pkgs,
 }: let
-  liquidGlassClient = pkgs.callPackage ./quickshell/liquid-glass-client.nix {};
-  quickshellRuntime = pkgs.callPackage ./quickshell/runtime.nix {inherit liquidGlassClient;};
+  quickshellRuntime = pkgs.callPackage ./quickshell/runtime.nix {};
   quickshellBeeper = pkgs.callPackage ./quickshell/beeper.nix {};
   llmAgents = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system};
   quickshellAssistant = pkgs.callPackage ./quickshell/assistant.nix {
@@ -22,8 +21,7 @@
   };
 in
   {
-    inherit liquidGlassClient quickshellRuntime quickshellDesktop quickshellBeeper quickshellAssistant quickshellSpellingExtension quickshellMath quickshellSystemStats quickshellWeather quickshellAgenda quickshellVoiceSpectrum batteryRelayReceiver;
-    liquidGlass = pkgs.callPackage ./quickshell/liquid-glass.nix {};
+    inherit quickshellRuntime quickshellDesktop quickshellBeeper quickshellAssistant quickshellSpellingExtension quickshellMath quickshellSystemStats quickshellWeather quickshellAgenda quickshellVoiceSpectrum batteryRelayReceiver;
     hyprlock = pkgs.writeShellApplication {
       name = "hyprlock";
       runtimeInputs = [pkgs.hyprland pkgs.jq pkgs.coreutils];
@@ -44,6 +42,7 @@ in
       '';
     };
     hyprlockAge = pkgs.callPackage ./hyprlock-age.nix {};
+    typster = pkgs.callPackage ./typster.nix {inherit (inputs) crane;};
     quickshellBrightness = pkgs.callPackage ./quickshell/brightness.nix {};
     quickshellBeeperPreview = pkgs.callPackage ./quickshell/beeper-preview.nix {
       inherit quickshellRuntime quickshellDesktop;

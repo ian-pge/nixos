@@ -33,7 +33,16 @@ Scope {
   property var attachmentSaveOperations: ({})
   property var chatStore: ({records: {}, order: [], versions: {}, complete: false})
   property int chatStateSequence: 0
-  readonly property var chats: chatStore.order.map(id => chatStore.records[id]).filter(Boolean)
+  readonly property var chats: {
+    const {order, records} = chatStore;
+    return order.map(id => records[id]);
+  }
+  readonly property var inboxChats: {
+    const low = showLowPriority, network = networkFilter;
+    return Format.orderChats(chats.filter(chat => Format.isChatInView(chat, low)
+      && (network === "all" || Format.networkBadge(chat.network).key === network)), unreadFirst);
+  }
+  readonly property int inboxUnreadCount: unreadConversationCount(networkFilter)
   readonly property alias chatPreviews: previewResolver.entries
   property bool loadingUnreadCounts: false
   property bool unreadCountsDirty: false
@@ -42,7 +51,13 @@ Scope {
   property real lastUnreadCountsAttempt: 0
   readonly property bool unreadCountsReady: demo || chatStore.complete
   property var messages: []
-  readonly property var readReceiptReaders: Format.readReceiptReaders(messages, currentChat, accounts)
+  readonly property var messageIndexes: {
+    const indexes = Object.create(null);
+    messages.forEach((message, index) => { indexes[message.id] = index; });
+    return indexes;
+  }
+  property var readReceiptCache: ({})
+  readonly property var readReceiptReaders: Format.readReceiptReaders(messages, currentChat, accounts, readReceiptCache)
   property var quotedMessages: ({})
   property var waveforms: ({})
   readonly property alias audioPlayback: audioPlayback
@@ -93,6 +108,7 @@ Scope {
   property int chatGeneration: 0
   property int draftRevision: 0
   property bool restoringDraft: false
+  property bool draftDirty: false
   property var pending: ({})
   property var localDrafts: ({})
   property var savedSendDrafts: ({})
@@ -190,7 +206,7 @@ Scope {
       Qt.callLater(processWaveforms);
       Qt.callLater(() => scheduleUnreadCounts(true));
     } else {
-      navigationLoadTimer.stop();
+      navigationLoadTimer.stop(); messagesTimer.stop(); refreshTimer.stop();
       ++accountsGeneration; loadingAccounts = false;
       ++unreadCountsGeneration; unreadCountsTimer.stop();
       loadingUnreadCounts = false;
@@ -204,56 +220,68 @@ Scope {
     commitChatRows(rows, ++chatStateSequence, "replace");
   }
   function commitChatRows(rows, sequence, mode) {
-    const records = mode === "replace" ? {} : Object.assign({}, chatStore.records);
-    const versions = mode === "replace" ? {} : Object.assign({}, chatStore.versions);
-    const ids = [], seen = new Set();
+    const previousStore = chatStore;
+    const replace = mode === "replace", scan = mode === "states";
+    let records = replace ? {} : previousStore.records;
+    // Advance the request watermark even if the data did not change. Only
+    // published records and ordering need to invalidate the views.
+    const versions = replace ? {} : previousStore.versions;
+    const ids = [], seen = Object.create(null), completedReads = [];
+    const deleted = deletedChatIDs, pendingReads = readStateOperations;
     const stateFields = ["unreadCount", "isMarkedUnread", "network", "isLowPriority"];
     for (const row of rows) {
-      if (!row?.id || deletedChatIDs[row.id] || seen.has(row.id)) continue;
-      ids.push(row.id); seen.add(row.id);
-      const previous = records[row.id] || {};
+      const id = row?.id;
+      if (!id || deleted[id] || seen[id]) continue;
+      seen[id] = true;
+      if (!scan) ids.push(id);
+      const previous = records[id];
+      const stale = (versions[id] || 0) > sequence || (mode !== "patch" && pendingReads[id]);
+      if (!stale) versions[id] = sequence;
+      // The lightweight chatStates response contains only these four fields.
+      if (scan && (stale || (previous && previous.unreadCount === row.unreadCount
+          && previous.isMarkedUnread === row.isMarkedUnread && previous.network === row.network
+          && previous.isLowPriority === row.isLowPriority))) continue;
       const merged = Object.assign({}, previous, row);
-      // A later-started read or a confirmed mutation wins over an older HTTP
-      // response. Metadata can still fill a row discovered by the state scan.
-      if ((versions[row.id] || 0) > sequence || (mode !== "patch" && readStateOperations[row.id])) {
+      if (stale) {
         for (const field of stateFields) {
-          if (previous[field] !== undefined) merged[field] = previous[field];
+          if (previous?.[field] !== undefined) merged[field] = previous[field];
           else delete merged[field];
         }
-      } else {
-        if (mode !== "patch") {
-          merged.unreadCount = row.unreadCount || 0;
-          merged.isMarkedUnread = row.isMarkedUnread === true;
-          merged.isLowPriority = row.isLowPriority === true;
-        }
-        versions[row.id] = sequence;
+      } else if (mode !== "patch" && !scan) {
+        merged.unreadCount = row.unreadCount || 0;
+        merged.isMarkedUnread = row.isMarkedUnread === true;
+        merged.isLowPriority = row.isLowPriority === true;
       }
-      records[row.id] = merged;
+      if (!scan && previous && JSON.stringify(merged) === JSON.stringify(previous)) continue;
+      if (records === previousStore.records) records = Object.assign({}, records);
+      records[id] = merged;
+      if (Format.isChatUnread(previousStore.records[id]) && !Format.isChatUnread(merged)) completedReads.push(id);
     }
-    let order = mode === "replace" ? [] : chatStore.order;
-    if (mode === "states") {
-      const present = new Set(ids);
+    let order = previousStore.order;
+    if (scan) {
+      let removed = false;
       for (const id of Object.keys(records))
-        if (!present.has(id) && (versions[id] || 0) <= sequence && !readStateOperations[id]) {
-          delete records[id]; delete versions[id];
+        if (!seen[id] && (versions[id] || 0) <= sequence && !pendingReads[id]) {
+          if (records === previousStore.records) records = Object.assign({}, records);
+          delete records[id]; delete versions[id]; removed = true;
         }
-      order = order.filter(id => records[id]);
-    } else if (mode === "page" || mode === "replace") {
-      const incoming = new Set(ids);
-      order = ids.concat(order.filter(id => !incoming.has(id)));
-    } else if (mode === "older") {
-      const existing = new Set(order);
-      order = order.concat(ids.filter(id => !existing.has(id)));
+      if (removed) order = order.filter(id => records[id]);
+    } else if (replace) order = ids;
+    else if (mode === "page" && ids.some((id, i) => order[i] !== id))
+      order = ids.concat(order.filter(id => !seen[id]));
+    else if (mode === "older") {
+      const existing = Object.create(null);
+      for (const id of order) existing[id] = true;
+      const extra = ids.filter(id => !existing[id]);
+      if (extra.length) order = order.concat(extra);
     }
-    // Read completion is a confirmed state transition, not necessarily the
-    // first write reply. Pages and full snapshots can deliver it later.
-    const completedReads = ids.filter(id => Format.isChatUnread(chatStore.records[id])
-      && records[id] && !Format.isChatUnread(records[id]));
-    for (const id of completedReads) readStateApplying(id);
-    chatStore = {records: records, order: order, versions: versions,
-      complete: mode === "states" || (mode === "replace" ? demo : chatStore.complete)};
-    for (const id of completedReads) readStateApplied(id);
-    if (mode === "states" && currentChatID && !records[currentChatID]) clearSelection();
+    const complete = scan || (replace ? demo : previousStore.complete);
+    if (records !== previousStore.records || order !== previousStore.order || complete !== previousStore.complete) {
+      for (const id of completedReads) readStateApplying(id);
+      chatStore = {records, order, versions, complete};
+      for (const id of completedReads) readStateApplied(id);
+    } else previewResolver.refreshExpired();
+    if (scan && currentChatID && !records[currentChatID]) clearSelection();
   }
   function removeChats(ids) {
     const records = Object.assign({}, chatStore.records), versions = Object.assign({}, chatStore.versions);
@@ -293,14 +321,22 @@ Scope {
   }
 
   function refreshSenderColors() {
-    if (currentChat?.type !== "group") { senderColors = ({}); return; }
+    if (currentChat?.type !== "group") {
+      if (Object.keys(senderColors).length) senderColors = ({});
+      return;
+    }
     const identities = (currentChat.participants?.items || []).map(person => person.id).filter(Boolean);
     for (const message of messages) {
       if (!message.chatID || message.chatID === currentChatID) identities.push(Format.senderKey(message));
     }
     for (const entry of Object.values(quotedMessages))
       if (entry.state === "ready" && entry.message) identities.push(Format.senderKey(entry.message));
-    const colors = Format.assignSenderColors(senderColorRegistry[currentChatID] || {}, identities, Theme.beeperSenderColors);
+    const previous = senderColorRegistry[currentChatID];
+    if (previous && identities.every(id => previous[id])) {
+      if (senderColors !== previous) senderColors = previous;
+      return;
+    }
+    const colors = Format.assignSenderColors(previous || {}, identities, Theme.beeperSenderColors);
     // Preserve existing assignments when history or new participants arrive.
     senderColorRegistry[currentChatID] = colors;
     senderColors = colors;
@@ -327,7 +363,7 @@ Scope {
         const ids = new Set(response.data.ids || []);
         const deleted = Object.assign({}, deletedChatIDs);
         ids.forEach(id => { deleted[id] = true; }); deletedChatIDs = deleted;
-        if (ids.has(currentChatID)) { flushDraft(); ++chatGeneration; currentChatID = ""; messages = []; loadingMessages = false; }
+        if (ids.has(currentChatID)) clearSelection();
         removeChats(ids);
         scheduleUnreadCounts(true);
       }
@@ -400,10 +436,11 @@ Scope {
       if (generation !== accountsGeneration || !connected) return;
       loadingAccounts = false;
       const rows = Array.isArray(result) ? result : result?.items;
-      if (!error && Array.isArray(rows)) accounts = rows;
+      if (!error && Array.isArray(rows) && JSON.stringify(rows) !== JSON.stringify(accounts)) accounts = rows;
     }, true);
   }
   function refreshChats(older) {
+    if (!older) refreshTimer.stop();
     if (older && (!hasMoreChats || !chatsCursor || chatsPaginationBlocked)) return;
     if (loading) { if (!older) trailingChatsRefresh = true; return; }
     if (!older) chatsPaginationBlocked = false;
@@ -438,29 +475,37 @@ Scope {
       callback(chat, null);
     }, true);
   }
+  function restoreComposer(draft) {
+    restoringDraft = true;
+    draftText = draft?.text || "";
+    draftAttachments = attachmentsOf(draft);
+    replyToMessageID = draft?.replyToMessageID || "";
+    restoringDraft = false;
+  }
+  function switchConversation(chatID) {
+    navigationLoadTimer.stop(); messagesTimer.stop();
+    flushDraft(); draftDirty = false;
+    ++chatGeneration;
+    if (Object.keys(quotedMessages).length) quotedMessages = ({});
+    currentChatID = chatID;
+    if (messages.length) messages = [];
+    loadingMessages = false; trailingMessagesRefresh = false;
+    hasOlderMessages = false; oldestCursor = ""; messagesPaginationBlocked = false;
+    restoreComposer(localDrafts[chatID]);
+  }
   function selectChat(chatID, messageID, deferHistory = false) {
     targetMessageID = messageID || "";
     if (!chatID) return;
-    const chat = chats.find(item => item.id === chatID);
+    const chat = chatStore.order.includes(chatID) ? chatStore.records[chatID] : null;
     // Explicit targets (including notifications) must be visible in the list.
     if (chat && !Format.isChatInView(chat, showLowPriority)) showLowPriority = !showLowPriority;
     if (networkFilter !== "all" && (!chat || Format.networkBadge(chat.network).key !== networkFilter)) networkFilter = "all";
     if (chatID === currentChatID) {
-      if (targetMessageID) {
-        if (historyLoadPending) loadMessages(false);
-        else if (!loadingMessages) messagesLoaded(false);
-      }
+      if (historyLoadPending && (!deferHistory || targetMessageID)) loadMessages(false);
+      else if (targetMessageID && !loadingMessages) messagesLoaded(false);
       return;
     }
-    navigationLoadTimer.stop();
-    flushDraft();
-    ++chatGeneration;
-    quotedMessages = ({});
-    currentChatID = chatID; messages = []; loadingMessages = false; trailingMessagesRefresh = false; hasOlderMessages = false; oldestCursor = ""; messagesPaginationBlocked = false;
-    restoringDraft = true;
-    const saved = localDrafts[chatID] || {};
-    draftText = saved.text || ""; draftAttachments = attachmentsOf(saved); replyToMessageID = saved.replyToMessageID || "";
-    restoringDraft = false;
+    switchConversation(chatID);
     const generation = chatGeneration, revision = draftRevision;
     request("getDraft", {chatID: chatID}, (result, error) => {
       if (error || !result || generation !== chatGeneration) return;
@@ -469,9 +514,12 @@ Scope {
         if (recovered) persistChatDraft(chatID);
         return;
       }
-      restoringDraft = true;
-      draftText = result.text || ""; draftAttachments = attachmentsOf(result); replyToMessageID = result.replyToMessageID || "";
-      restoringDraft = false;
+      // The service returns an explicit empty text when the draft was cleared.
+      const hasContent = hasDraftContent(result);
+      if (!hasContent && result.text !== "") return;
+      restoreComposer(result);
+      if (hasContent) localDrafts[chatID] = draftSnapshot();
+      else delete localDrafts[chatID];
     });
     // Selection/drafts change immediately. During rapid sidebar navigation,
     // fetch only the conversation where the user pauses, not every row crossed.
@@ -480,20 +528,13 @@ Scope {
     updateView();
   }
   function clearSelection() {
-    navigationLoadTimer.stop();
-    flushDraft();
-    ++chatGeneration;
-    quotedMessages = ({});
-    currentChatID = ""; targetMessageID = ""; messages = [];
-    loadingMessages = false; trailingMessagesRefresh = false; hasOlderMessages = false; oldestCursor = ""; messagesPaginationBlocked = false;
-    restoringDraft = true;
-    draftText = ""; draftAttachments = []; replyToMessageID = "";
-    restoringDraft = false;
+    targetMessageID = "";
+    switchConversation("");
     viewFocused = false; updateView(); messagesLoaded(false);
   }
   function loadMessages(older) {
     if (!currentChatID) return;
-    if (!older) navigationLoadTimer.stop();
+    if (!older) { navigationLoadTimer.stop(); messagesTimer.stop(); }
     if (older && (!hasOlderMessages || !oldestCursor || messagesPaginationBlocked)) return;
     if (loadingMessages) { if (!older) trailingMessagesRefresh = true; return; }
     if (!older) messagesPaginationBlocked = false;
@@ -506,8 +547,8 @@ Scope {
       if (trailingMessagesRefresh) { trailingMessagesRefresh = false; Qt.callLater(() => { if (generation === chatGeneration) loadMessages(false); }); }
       if (error || !result) { messagesPaginationBlocked = true; loadingMessages = false; return; }
       messagesUpdating();
-      const deleted = deletedMessageIDs[chatID] || {};
-      messages = Format.mergeMessages(messages, result.items || []).filter(message => !deleted[message.id]);
+      const next = Format.mergeMessages(messages, result.items || [], messageIndexes, deletedMessageIDs[chatID]);
+      if (next !== messages) messages = next;
       if (older || !oldestCursor) {
         oldestCursor = result.oldestCursor || "";
         hasOlderMessages = !!result.hasMore && !!oldestCursor && oldestCursor !== cursor;
@@ -550,14 +591,21 @@ Scope {
       if (reactionOperations[operation.key] !== operation) return;
       if (error) { delete reactionOperations[operation.key]; return; }
       operation.keys = remove ? operation.keys.filter(key => key !== reaction) : operation.keys.concat([reaction]);
-      if (currentChatID === operation.chatID && operation.selfIDs.length) {
-        messagesUpdating();
-        messages = messages.map(message => message.id === operation.messageID
-          ? Format.withOwnReactions(message, operation.selfIDs, operation.keys) : message);
-        messagesLoaded(false);
-      }
+      if (operation.selfIDs.length) applyReactionUpdate(operation);
       processReaction(operation);
     });
+  }
+  function applyReactionUpdate(operation, result = null) {
+    if (currentChatID !== operation.chatID) return;
+    const current = messages[messageIndexes[operation.messageID]];
+    if (!current) return;
+    const updated = result ? Object.assign({}, current, result)
+      : Format.withOwnReactions(current, operation.selfIDs, operation.keys);
+    const next = Format.mergeMessages(messages, [updated], messageIndexes);
+    if (next === messages) return;
+    messagesUpdating();
+    messages = next;
+    messagesLoaded(false);
   }
   function refreshReaction(operation) {
     if (currentChatID !== operation.chatID) { delete reactionOperations[operation.key]; return; }
@@ -576,22 +624,22 @@ Scope {
       const keys = Format.ownReactionKeys(result, operation.selfIDs);
       if (operation.selfIDs.length && (keys.length !== operation.keys.length
           || keys.some(key => !operation.keys.some(own => Format.reactionIdentity(own) === Format.reactionIdentity(key))))) return;
-      messagesUpdating();
-      messages = messages.map(message => message.id === operation.messageID ? Object.assign({}, message, result) : message);
-      messagesLoaded(false);
+      applyReactionUpdate(operation, result);
     }, true);
   }
   function quote(messageID) {
     if (!messageID) return {state: "missing", message: null};
     if (deletedMessageIDs[currentChatID]?.[messageID]) return {state: "missing", message: null};
-    const loaded = messages.find(message => message.id === messageID);
+    const loaded = messages[messageIndexes[messageID]];
     if (loaded) return {state: loaded.isDeleted || loaded.isHidden ? "missing" : "ready", message: loaded};
     return quotedMessages[messageID] || {state: "idle", message: null};
   }
   function invalidateQuotes() {
     // Preserve in-flight requests; refresh cached originals after edits/reconnect.
+    const ids = Object.keys(quotedMessages);
+    if (!ids.length) return;
     const pendingQuotes = {};
-    for (const id of Object.keys(quotedMessages))
+    for (const id of ids)
       if (quotedMessages[id].state === "loading") pendingQuotes[id] = quotedMessages[id];
     replaceQuotes(pendingQuotes);
   }
@@ -617,21 +665,27 @@ Scope {
   }
   function draftChanged() {
     if (restoringDraft || !currentChatID) return;
-    ++draftRevision;
+    ++draftRevision; draftDirty = true;
     localDrafts[currentChatID] = draftSnapshot();
     draftTimer.restart();
   }
   function flushDraft(callback) {
     draftTimer.stop();
-    if (currentChatID) persistChatDraft(currentChatID, callback);
+    // A quick switch can precede getDraft. Never overwrite an unread draft
+    // with the temporary empty composer.
+    if (currentChatID && (draftDirty || callback)) persistChatDraft(currentChatID, callback);
   }
   function draftSnapshot() {
     return {text: draftText, attachments: draftAttachments.slice(), replyToMessageID: replyToMessageID};
   }
   function persistChatDraft(chatID, callback) {
-    if (currentChatID === chatID) { draftTimer.stop(); localDrafts[chatID] = draftSnapshot(); }
-    request("saveDraft", Object.assign({chatID: chatID}, localDrafts[chatID] || {},
-      {savedDrafts: savedSendDrafts[chatID] || []}), callback);
+    if (currentChatID === chatID) { draftTimer.stop(); draftDirty = false; localDrafts[chatID] = draftSnapshot(); }
+    const snapshot = localDrafts[chatID];
+    request("saveDraft", Object.assign({chatID: chatID}, snapshot || {},
+      {savedDrafts: savedSendDrafts[chatID] || []}), (result, error) => {
+      if (error && currentChatID === chatID && localDrafts[chatID] === snapshot) draftDirty = true;
+      if (callback) callback(result, error);
+    });
   }
   function hasDraftContent(draft) {
     return !!draft && (!!draft.text || attachmentsOf(draft).length > 0 || !!draft.replyToMessageID);
@@ -644,9 +698,8 @@ Scope {
     const value = {text: draft.text || "", attachments: attachmentsOf(draft), replyToMessageID: draft.replyToMessageID || ""};
     localDrafts[chatID] = value;
     if (currentChatID !== chatID) return;
-    restoringDraft = true;
-    draftText = value.text; draftAttachments = value.attachments; replyToMessageID = value.replyToMessageID;
-    restoringDraft = false; draftChanged();
+    restoreComposer(value);
+    draftChanged();
   }
   // A draft written by the assistant. It opens the chat for review and never
   // replaces what the user is already writing there.
@@ -730,7 +783,7 @@ Scope {
     commitChatRows([changes], ++chatStateSequence, "patch");
   }
   function setChatLowPriority(chatID, lowPriority) {
-    const chat = chats.find(item => item.id === chatID);
+    const chat = chatStore.order.includes(chatID) ? chatStore.records[chatID] : null;
     if (!connected || !chat || lowPriorityPending[chatID] || typeof lowPriority !== "boolean") return;
     lastError = "";
     lowPriorityPending = Object.assign({}, lowPriorityPending, {[chatID]: true});

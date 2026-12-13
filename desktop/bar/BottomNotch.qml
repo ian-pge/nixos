@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Shapes
 import Quickshell.Hyprland
-import Local.LiquidGlass
 import "../ui"
 import "../ui/Theme.js" as Theme
 import "../ui/Morph.js" as Morph
@@ -133,14 +132,6 @@ Item {
       PathLine { x: root.corner; y: root.corner }
       PathCubic { x: 0; y: 0; control1X: root.corner; control1Y: 0.4477 * root.corner; control2X: 0.5523 * root.corner; control2Y: 0 }
     }
-  }
-  // Extend the glass body beyond the screen edge.
-  GlassShape {
-    x: root.corner
-    width: root.width - 2 * root.corner
-    height: root.height + root.corner
-    radius: root.corner
-    enabled: GlassState.enabled
   }
   CalendarNotch {
     id: calendarContent

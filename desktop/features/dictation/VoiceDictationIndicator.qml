@@ -5,6 +5,7 @@ import "../../ui"
 Rectangle {
   id: root
   objectName: "voiceDictationIndicator"
+  visible: opacity > 0
 
   required property var controller
   readonly property bool recording: controller.recording
@@ -13,7 +14,7 @@ Rectangle {
   implicitWidth: Theme.barSize(140)
   implicitHeight: Theme.barSize(36)
   radius: Theme.barSize(18)
-  color: GlassState.enabled ? "transparent" : Theme.background
+  color: Theme.background
 
   VoiceWaveform {
     objectName: "dictationWaveform"
@@ -23,10 +24,10 @@ Rectangle {
     anchors.margins: Theme.barSize(10)
     anchors.verticalCenter: parent.verticalCenter
     height: Theme.barSize(22)
-    spectrumLevels: root.controller.spectrumLevels || []
-    speechDetected: root.controller.speechDetected
+    spectrumLevels: active ? root.controller.spectrumLevels || [] : []
+    speechDetected: active && root.controller.speechDetected
     accent: root.accent
-    active: root.recording
+    active: visible
     visible: root.recording
   }
 
@@ -36,6 +37,7 @@ Rectangle {
     visible: !root.recording
 
     Icon {
+      objectName: "transcriptionSpinner"
       anchors.verticalCenter: parent.verticalCenter
       name: "loader-circle"; spinning: true
       color: root.accent

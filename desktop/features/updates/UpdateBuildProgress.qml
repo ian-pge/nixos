@@ -12,7 +12,6 @@ Item {
   property string title: ""
   // Replaces the percentage, e.g. with the cancellation hint.
   property string status: ""
-  property string spinnerFrame: "loader-circle"
   readonly property color accent: Theme.sideUpdates
   readonly property int maxRows: 4
 
@@ -115,7 +114,10 @@ Item {
       height: parent.height
       radius: parent.radius
       color: root.accent
-      Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+      Behavior on width {
+        enabled: root.visible
+        NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+      }
     }
   }
 
@@ -143,7 +145,7 @@ Item {
     y: 9
     width: 20
     height: 20
-    name: root.spinnerFrame
+    name: "loader-circle"
     color: root.accent
   }
 
@@ -212,10 +214,11 @@ Item {
 
     Repeater {
       objectName: "buildProgressRows"
-      model: root.running
+      model: root.running.length
 
       delegate: Item {
-        required property var modelData
+        required property int index
+        readonly property var job: root.running[index] ?? ({})
         width: parent.width
         height: root.rowHeight
 
@@ -227,7 +230,7 @@ Item {
           y: 8
           width: 14
           height: 14
-          name: root.spinnerFrame
+          name: "loader-circle"
           color: root.accent
         }
 
@@ -239,7 +242,7 @@ Item {
           y: 5
           height: 20
           verticalAlignment: Text.AlignVCenter
-          text: modelData.name || ""
+          text: parent.job.name || ""
           color: Theme.foreground
           elide: Text.ElideRight
           font.family: "Ubuntu Nerd Font"
@@ -253,7 +256,7 @@ Item {
           y: 5
           height: 20
           verticalAlignment: Text.AlignVCenter
-          text: root.rowStatus(modelData)
+          text: root.rowStatus(parent.job)
           color: Theme.secondary
           font.family: "Ubuntu Nerd Font"
           font.pixelSize: 12
@@ -267,7 +270,7 @@ Item {
           y: 23
           height: 14
           verticalAlignment: Text.AlignVCenter
-          text: root.rowDetail(modelData)
+          text: root.rowDetail(parent.job)
           color: Theme.secondary
           elide: Text.ElideRight
           font.family: "JetBrainsMono Nerd Font"

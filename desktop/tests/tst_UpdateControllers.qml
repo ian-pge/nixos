@@ -9,6 +9,7 @@ ShellRoot {
   property var updates: null
   property var auth: null
   property var view: null
+  property var theme: null
   property var events: []
   property bool ready: false
 
@@ -18,6 +19,7 @@ ShellRoot {
       Qt.callLater(() => Qt.exit(1));
       return;
     }
+    theme = Qt.createQmlObject('import QtQml; import "file://' + Quickshell.shellDir + '/../ui/Theme.js" as T; QtObject { property var library: T }', fixture).library;
     const directory = "file://" + Quickshell.shellDir + "/../features/";
     const updateType = Qt.createComponent(directory + "updates/UpdateController.qml");
     const authType = Qt.createComponent(directory + "auth/PolkitController.qml");
@@ -136,9 +138,9 @@ ShellRoot {
       compare(findChild(view, "updatesTitle").font.pixelSize, 14);
       updates.updates = [];
       compare(view.singleLine, true);
-      compare(view.implicitHeight, 42);
-      compare(findChild(view, "updatesTitle").font.pixelSize, 16);
-      compare(view.uiSize(16), 19);
+      compare(view.implicitHeight, fixture.theme.barGroupHeight);
+      compare(findChild(view, "updatesTitle").font.pixelSize, fixture.theme.barSize(14));
+      compare(view.uiSize(16), fixture.theme.barSize(16));
       view.width = Math.min(434, view.implicitWidth);
       wait(0);
       const title = findChild(view, "updatesTitle"), status = findChild(view, "updatesStatus");
@@ -146,7 +148,7 @@ ShellRoot {
       for (const phase of ["building", "cleaning", "success"]) {
         updates.phase = phase;
         verify(view.singleLine);
-        compare(view.implicitHeight, 42);
+        compare(view.implicitHeight, fixture.theme.barGroupHeight);
       }
       updates.phase = "idle";
       updates.updates = [{name: "nixpkgs", date: "today"}];
@@ -159,7 +161,7 @@ ShellRoot {
       compare(view.implicitHeight, 84);
       compare(view.uiSize(14), 14);
       beginAuth();
-      verify(view.singleLine); compare(view.implicitHeight, 42);
+      verify(view.singleLine); compare(view.implicitHeight, fixture.theme.barGroupHeight);
       fakeAgent.isActive = false; fakeAgent.flow = null;
       view.width = 480;
     }
@@ -192,6 +194,12 @@ ShellRoot {
       compare(panel.rowDetail(progress.running[1]), "12.4 MB / 48.1 MB");
       compare(panel.formatDuration(3725), "1:02:05");
       compare(panel.formatBytes(999), "999 B");
+      const rows = findChild(view, "buildProgressRows");
+      const first = rows.itemAt(0);
+      progress.running[0].elapsed += 1;
+      operationRunner.emitEvent({phase: "building", progress});
+      compare(rows.itemAt(0), first);
+      compare(first.job.elapsed, 253);
       operationRunner.emitEvent({phase: "awaitingInstall", changes: []});
       verify(!view.buildMode);
       operationRunner.finish(1);

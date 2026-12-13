@@ -38,18 +38,20 @@ Scope {
 
   function processRows(rows, metric) {
     if (!Array.isArray(rows)) return null;
-    const seen = new Set();
-    return rows.filter(row => {
+    const seen = new Set(), result = [];
+    for (const row of rows) {
       if (row === null || typeof row !== "object" || !Number.isInteger(row.pid)
-          || row.pid <= 0 || row.pid > 4294967295 || seen.has(row.pid)) return false;
+          || row.pid <= 0 || row.pid > 4294967295 || seen.has(row.pid)) continue;
       seen.add(row.pid);
-      return true;
-    }).slice(0, 5).map(row => ({
-      pid: row.pid,
-      name: typeof row.name === "string" ? row.name.replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 128) : "PID " + row.pid,
-      usage: number(row.usage, metric === "gpu" ? 100 : Number.MAX_SAFE_INTEGER),
-      memoryBytes: number(row.memoryBytes)
-    }));
+      result.push({
+        pid: row.pid,
+        name: typeof row.name === "string" ? row.name.slice(0, 128).replace(/[\x00-\x1f\x7f]/g, " ") : "PID " + row.pid,
+        usage: number(row.usage, metric === "gpu" ? 100 : Number.MAX_SAFE_INTEGER),
+        memoryBytes: number(row.memoryBytes)
+      });
+      if (result.length === 5) break;
+    }
+    return result;
   }
 
   function acceptTop(top, isGpu, time) {
@@ -85,13 +87,20 @@ Scope {
       swapTotalBytes: number(details.swapTotalBytes)
     };
     systemUpdatedAt = time;
-    usbDevices = Array.isArray(report.usbDevices) ? report.usbDevices : [];
-    hidppBatteries = Array.isArray(report.hidppBatteries) ? report.hidppBatteries.filter(reading => reading
+    // Keep power bindings stable when only CPU, RAM or brightness changed.
+    const usb = Array.isArray(report.usbDevices) ? report.usbDevices : [];
+    if (usb.length !== usbDevices.length || usb.some((device, i) =>
+        device?.vendorId !== usbDevices[i]?.vendorId || device?.productId !== usbDevices[i]?.productId
+        || device?.serial !== usbDevices[i]?.serial)) usbDevices = usb;
+    const hidpp = Array.isArray(report.hidppBatteries) ? report.hidppBatteries.filter(reading => reading
       && typeof reading.nativePath === "string" && /^hidpp_battery_[0-9]+$/.test(reading.nativePath)
       && ["Charging", "Discharging", "Full", "Not charging", "Unknown"].includes(reading.status))
       .map(reading => ({nativePath: reading.nativePath, status: reading.status,
         address: typeof reading.address === "string" && /^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(reading.address)
           ? reading.address.toUpperCase() : null})) : [];
+    if (hidpp.length !== hidppBatteries.length || hidpp.some((device, i) =>
+        device.nativePath !== hidppBatteries[i].nativePath || device.address !== hidppBatteries[i].address
+        || device.status !== hidppBatteries[i].status)) hidppBatteries = hidpp;
     acceptTop(report.top, false, time);
     return true;
   }

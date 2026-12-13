@@ -43,7 +43,7 @@ ShellRoot {
         GradientStop { position: 1; color: "#101723" }
       }
       BeeperBubble {
-        id: bubble; anchors.fill: parent; glassEnabled: false
+        id: bubble; anchors.fill: parent
         sourceWidth: center.width; sourceHeight: center.height
       }
       BeeperPanel {

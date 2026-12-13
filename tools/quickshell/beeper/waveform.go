@@ -3,14 +3,11 @@ package main
 import (
 	"context"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"io"
 	"math"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -26,21 +23,7 @@ func (b *backend) waveform(ctx context.Context, source string) (waveformResult, 
 	if source == "" {
 		return empty, fail("invalid_file", "Missing audio source.")
 	}
-	if !strings.HasPrefix(source, "file:") && !filepath.IsAbs(source) {
-		// Only the public Beeper endpoint fetches URLs. The decoder has no network.
-		raw, err := b.raw(ctx, "POST", "v1/assets/download", object{"url": source})
-		if err != nil {
-			return empty, err
-		}
-		var downloaded struct {
-			SrcURL string `json:"srcURL"`
-		}
-		if json.Unmarshal(raw, &downloaded) != nil || downloaded.SrcURL == "" {
-			return empty, fail("invalid_file", "Audio is not available locally.")
-		}
-		source = downloaded.SrcURL
-	}
-	path, err := localPath(source)
+	path, err := b.localMediaPath(ctx, source)
 	if err != nil {
 		return empty, err
 	}

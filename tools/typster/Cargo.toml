@@ -1,0 +1,39 @@
+[package]
+name = "typster"
+version = "0.1.0"
+edition = "2024"
+description = "Keyboard-driven live preview for Typst documents edited in Zed"
+publish = false
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+comemo = "0.5"
+env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
+futures = "0.3"
+gpui = "0.3"
+gpui_platform = { version = "0.3", features = ["wayland"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+log = "0.4"
+notify = "9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+similar = "2"
+typst = "0.15.1"
+typst-eval = "0.15.1"
+typst-ide = "0.15.1"
+typst-kit = { version = "0.15.1", features = ["embedded-fonts", "scan-fonts", "system-files", "system-downloader", "datetime"] }
+typst-layout = "0.15.1"
+typst-pdf = "0.15.1"
+typst-render = "0.15.1"
+typst-timing = "0.15.1"
+unicode-segmentation = "1"
+
+[profile.release]
+# The compiler and the renderer are what makes the preview fast.
+lto = "thin"
+codegen-units = 4
+
+[profile.dev.package."*"]
+# Typst is far too slow unoptimised to try anything with it.
+opt-level = 2

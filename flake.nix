@@ -24,6 +24,9 @@
     };
     # Keep the dependency versions tested and cached by llm-agents.
     llm-agents.url = "github:numtide/llm-agents.nix";
+    # Builds Rust packages in two steps, the dependencies apart, so that a
+    # change to typster's code does not rebuild its 800 crates.
+    crane.url = "github:ipetkov/crane";
   };
 
   outputs = inputs @ {nixpkgs, ...}: let
@@ -39,11 +42,9 @@
 
     devShells.${system} = {
       rust = import ./dev-shells/rust.nix {inherit pkgs;};
-      cpp = import ./dev-shells/cpp.nix {inherit pkgs;};
       go = import ./dev-shells/go.nix {inherit pkgs;};
       android = import ./dev-shells/android.nix {inherit pkgs;};
       desktop = import ./dev-shells/desktop.nix {inherit pkgs localPackages;};
-      threejs = import ./dev-shells/threejs.nix {inherit pkgs;};
     };
 
     nixosConfigurations = {

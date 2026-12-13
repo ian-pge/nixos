@@ -11,8 +11,7 @@ Rectangle {
   required property var chats
   property var chatPreviews: ({})
   property var readStateOperations: ({})
-  readonly property var chatIdentities: chats.map(chat => ({id: chat.id}))
-  readonly property var chatsByID: {
+  property var chatsByID: {
     const result = Object.create(null);
     for (const chat of chats) result[chat.id] = chat;
     return result;
@@ -125,22 +124,17 @@ Rectangle {
   function captureVisibleSelection() {
     visibleSelectionToFollow = "";
     if (!enabled || browsing || holdingReadViewport || !currentChatID) return;
-    const nextIndex = chats.findIndex(chat => chat.id === currentChatID);
-    if (nextIndex < 0) return;
-    for (let index = 0; index < chatModel.count; ++index) {
-      if (chatModel.get(index).identity.id !== currentChatID) continue;
-      if (unreadFirst && Format.isChatUnread(previousChatsByID[currentChatID]) && !Format.isChatUnread(chats[nextIndex])) {
-        // A live update may precede the mark-read reply. Cancel both deferred
-        // following and the in-progress selection reveal before the row moves.
-        ++selectionFollowRevision;
-        stopSelectionReveal();
-        return;
-      }
-      const item = chatList.itemAtIndex(index);
-      if (index !== nextIndex && item && item.y + item.height > chatList.contentY
-          && item.y < chatList.contentY + chatList.height) visibleSelectionToFollow = currentChatID;
-      break;
+    const index = chatModel.keys.indexOf(currentChatID);
+    if (index < 0) return;
+    if (unreadFirst && Format.isChatUnread(previousChatsByID[currentChatID]) && !Format.isChatUnread(chatsByID[currentChatID])) {
+      // A live update may precede the mark-read reply. Cancel following before the row moves.
+      ++selectionFollowRevision;
+      stopSelectionReveal();
+      return;
     }
+    const item = chatList.itemAtIndex(index);
+    if (item && chats[index]?.id !== currentChatID && item.y + item.height > chatList.contentY
+        && item.y < chatList.contentY + chatList.height) visibleSelectionToFollow = currentChatID;
   }
   function lockReflowSelection() {
     if (!reflowTimer.running) return;
@@ -378,12 +372,13 @@ Rectangle {
         id: chatModel
         // The native list only needs identities. Visible delegates read the
         // original chat snapshots without copying all participant metadata.
-        rows: root.chatIdentities
+        rows: root.chats
+        idsOnly: true
         roleName: "identity"
         dynamicRoles: false
         bulkThreshold: 32
         onUpdating: structural => {
-          root.captureVisibleSelection();
+          if (structural) root.captureVisibleSelection();
           if (bulkUpdating) root.captureBulkViewport();
           else if (structural && root.animateSelection && chatModel.count > 0) {
             root.reflowSelectionLocked = false;
@@ -474,8 +469,8 @@ Rectangle {
       delegate: Rectangle {
         id: chatRow
         objectName: "beeperChatRow-" + identityName
-        required property var identity
-        readonly property var row: root.chatsByID[identity.id] || identity
+        required property string identity
+        property var row: root.chatsByID[identity] || root.previousChatsByID[identity] || {id: identity}
         required property int index
         property bool retiring: false
         property real retiredProgress: 0
@@ -485,6 +480,7 @@ Rectangle {
         ListView.onRemove: {
           // A fading row is no longer selectable, even if the same chat is
           // inserted again before this exit transition finishes.
+          row = root.previousChatsByID[identity] || row;
           retiredProgress = selectionProgress;
           retiring = true;
         }

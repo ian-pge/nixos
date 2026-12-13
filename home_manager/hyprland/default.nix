@@ -1,7 +1,6 @@
 {
   config,
   lib,
-  localPackages,
   pkgs,
   ...
 }: let
@@ -15,10 +14,6 @@ in {
     enable = true;
     configType = "lua";
     systemd.enable = false;
-    plugins =
-      lib.optional
-      (config.programs.quickshell.backgroundStyle == "liquid-glass")
-      localPackages.liquidGlass;
 
     extraConfig =
       builtins.readFile ./workspace-policy.lua

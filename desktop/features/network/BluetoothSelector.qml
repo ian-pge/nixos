@@ -8,7 +8,6 @@ FocusScope {
   objectName: "bluetoothSelector"
 
   required property var controller
-  property string spinnerFrame: "loader-circle"
   signal closeRequested()
   readonly property var devices: controller.currentDevices
   readonly property var selectedDevice: devices.length > 0

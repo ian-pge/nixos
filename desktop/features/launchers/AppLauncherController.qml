@@ -12,15 +12,13 @@ Scope {
   property var toplevels: Hyprland.toplevels.values
   property string query: ""
   property int selectedIndex: 0
-  property int toplevelRevision: 0
   property var catalog: []
   property var results: []
   signal closeRequested()
 
   onApplicationsChanged: rebuildCatalog()
-  onToplevelsChanged: ++toplevelRevision
   onQueryChanged: refreshResults()
-  Component.onCompleted: rebuildCatalog()
+  Component.onCompleted: if (!catalog.length) rebuildCatalog()
 
   function toplevelFor(entry) {
     return Windows.forApp(entry, toplevels);
@@ -54,7 +52,7 @@ Scope {
   function refreshResults() {
     const query = Search.normalizeText(root.query.trim());
     if (query === "") {
-      results = catalog.slice();
+      if (results !== catalog) results = catalog;
     } else {
       const ranked = [];
       for (let index = 0; index < catalog.length; ++index) {

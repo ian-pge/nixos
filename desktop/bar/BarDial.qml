@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Shapes
 import QtQuick.Controls as Controls
-import Local.LiquidGlass
 import "../ui"
 import "../ui/Theme.js" as Theme
 
@@ -188,13 +187,6 @@ Item {
     }
     background: Rectangle {
       color: Theme.surfaceRaised; radius: 8
-      // The compositor only paints registered glass regions on this surface.
-      // ToolTip lives outside the bar's capsules, so it needs its own region.
-      GlassShape {
-        objectName: "dialTooltipGlassShape"
-        anchors.fill: parent; radius: parent.radius
-        enabled: GlassState.enabled
-      }
     }
   }
 }

@@ -31,10 +31,21 @@ function shouldSend(key, modifiers, composing) {
 // Replace changed rows by identity and keep chronological order. A user
 // message and its reply can share a millisecond: ties keep arrival order.
 function mergeMessages(before, after) {
-  const unique = {}, order = [];
-  before.concat(after).forEach(message => { if (!message?.id) return; if (!unique[message.id]) order.push(message.id); unique[message.id] = message; });
-  return order.map((id, index) => ({message: unique[id], order: index}))
-    .sort((a, b) => (new Date(a.message.timestamp || 0) - new Date(b.message.timestamp || 0)) || a.order - b.order)
+  // Stream chunks normally replace the last reply without changing its position.
+  const last = before.length - 1;
+  if (after.length === 1 && after[0]?.id && before[last]?.id === after[0].id
+      && before[last].timestamp === after[0].timestamp) {
+    const messages = before.slice();
+    messages[last] = after[0];
+    return messages;
+  }
+  const unique = new Map();
+  for (const batch of [before, after])
+    for (const message of batch)
+      if (message?.id) unique.set(message.id, message);
+  return Array.from(unique.values(), (message, order) => ({
+    message, order, time: new Date(message.timestamp || 0).getTime()
+  })).sort((a, b) => (a.time - b.time) || a.order - b.order)
     .map(row => row.message);
 }
 

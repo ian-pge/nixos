@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
-import Local.LiquidGlass
 import "../ui"
 import "../ui/Theme.js" as Theme
 import "../features/calendar/Calendar.js" as Calendar
@@ -64,15 +63,6 @@ Item {
     visible: root.drawBackground && !root.edgeAttached
     radius: height / 2
     color: "#000000"
-  }
-  // Extend the glass body beyond the attached screen edge.
-  GlassShape {
-    x: root.edgeAttached ? root.corner : 0
-    y: root.attachedToTop && !root.attachedToBottom ? -root.corner : 0
-    width: root.width - (root.edgeAttached ? 2 * root.corner : 0)
-    height: root.height + (root.edgeAttached ? root.corner : 0)
-    radius: root.edgeAttached ? root.corner : root.height / 2
-    enabled: GlassState.enabled && root.drawBackground
   }
   component Cell: Row {
     property string text: ""

@@ -935,8 +935,8 @@ ShellRoot {
     function test_space_does_not_activate_a_focused_file_open_button() {
       const media = selectAttachment({type: "file", path: "/tmp/document.pdf"});
       captureFileOpens(media);
-      const button = media.children.find(child => child.children?.some(item => item.text === "Open"))?.children.find(item => item.text === "Open");
-      verify(button !== undefined); button.forceActiveFocus();
+      const button = findChild(media, "beeperOpenFile");
+      verify(!!button); button.forceActiveFocus(); verify(button.activeFocus);
       keyClick(Qt.Key_Space); wait(0);
       compare(fixture.openedUrls.length, 0); compare(pending("saveAttachment").length, 0);
     }
@@ -1173,6 +1173,13 @@ ShellRoot {
       compare(pending("react").length, 0);
       compare(beeperData.messages[7].reactions.length, 1);
       compare(beeperData.messages[7].reactions[0].reactionKey, "🔥");
+    }
+    function test_reaction_refresh_removes_a_message_hidden_in_the_meantime() {
+      keyClick(Qt.Key_K, Qt.ControlModifier); keyClick(Qt.Key_2);
+      beeperData.respond("react", {});
+      beeperData.respond("message", Object.assign({}, beeperData.messages[7], {isHidden: true}));
+      compare(beeperData.messages.length, 7);
+      compare(panel.messageIndex, -1);
     }
     function test_stale_reaction_refresh_cannot_restore_previous_choice() {
       keyClick(Qt.Key_K, Qt.ControlModifier); keyClick(Qt.Key_2);

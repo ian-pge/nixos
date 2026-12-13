@@ -9,7 +9,6 @@ FocusScope {
 
   required property var updates
   required property var auth
-  property string spinnerFrame: "loader-circle"
   signal closeRequested()
   readonly property var availableUpdates: updates.updates
   readonly property int rowCount: Math.max(1, availableUpdates.length)
@@ -289,7 +288,7 @@ FocusScope {
         id: checkingIcon
         anchors.fill: parent
         visible: updates.checking
-        name: root.spinnerFrame; spinning: true
+        name: "loader-circle"; spinning: true
         color: Theme.sideUpdates
         size: root.uiSize(17)
       }
@@ -434,7 +433,7 @@ FocusScope {
       width: root.uiSize(20)
       height: root.uiSize(20)
 
-      name: root.updateProcessing ? root.spinnerFrame
+      name: root.updateProcessing ? "loader-circle"
         : updates.phase === "error" ? "triangle-alert"
         : updates.phase === "success" ? "circle-check" : "terminal"
       color: updates.phase === "error"
@@ -481,7 +480,6 @@ FocusScope {
     progress: updates.progress
     title: root.progressTitleText
     status: root.cancelHint ? root.cancelHintText : ""
-    spinnerFrame: root.spinnerFrame
   }
 
   Item {
@@ -501,7 +499,7 @@ FocusScope {
       height: root.uiSize(20)
 
       name: updates.phase === "installing"
-        ? root.spinnerFrame
+        ? "loader-circle"
         : updates.phase === "success" ? "circle-check"
         : updates.phase === "error" ? "triangle-alert"
         : "download"
@@ -666,7 +664,7 @@ FocusScope {
       width: root.uiSize(20)
       height: root.uiSize(20)
 
-      name: root.cleaningMode ? root.spinnerFrame : "circle-check"
+      name: root.cleaningMode ? "loader-circle" : "circle-check"
       color: Theme.sideUpdates
 
     }

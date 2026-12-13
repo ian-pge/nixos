@@ -39,12 +39,6 @@ Flow {
       if (child.objectName === "beeperMessageReaction") height = Math.max(height, child.implicitHeight);
     return height;
   }
-  readonly property real widestChip: {
-    let width = 0;
-    for (const child of children)
-      if (child.objectName === "beeperMessageReaction") width = Math.max(width, child.implicitWidth);
-    return width;
-  }
   layoutDirection: Qt.LeftToRight
   spacing: 8
 

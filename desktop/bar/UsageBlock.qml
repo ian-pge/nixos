@@ -58,7 +58,6 @@ BarBlock {
       text: dial.resetReadFailed ? "?" : dial.resetCredits > 0 ? String(dial.resetCredits) : ""
       // Overlay at bottom-right inside the dial: clears the 12h–3h critical arc
       // and never adds a gap or moves its countdown.
-      // No second glass region, which would refract the capsule again.
       Accessible.role: Accessible.Indicator
       Accessible.name: dial.source.name + ": " + (dial.resetCredits === null
         ? "nombre de resets indisponible" : Limits.plural(dial.resetCredits, "reset disponible", "resets disponibles"))

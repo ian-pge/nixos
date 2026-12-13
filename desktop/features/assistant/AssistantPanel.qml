@@ -52,6 +52,7 @@ FocusScope {
   property bool vimEditing: true
   readonly property color accent: assistantData.accent
   readonly property var messages: assistantData.messages
+  readonly property bool historyPresented: !compact && (active || visible)
   property int messageIndex: -1
   readonly property var selectedMessage: messageIndex >= 0 && messageIndex < messages.length ? messages[messageIndex] : null
   property Item textSelectionOwner: null
@@ -307,30 +308,40 @@ FocusScope {
     target: root.assistantData
     function onMessagesUpdating() {
       // Keep the reading position when older pages are prepended.
-      if (root.pinLatest) { root.scrollAnchor = null; return; }
+      if (!root.historyPresented || root.pinLatest) { root.scrollAnchor = null; return; }
       const item = column.childAt(10, history.contentY + 2);
       root.scrollAnchor = item && item.message ? {id: item.message.id, offset: history.contentY - item.y} : null;
     }
-    function onMessagesLoaded(older) {
-      Qt.callLater(() => {
-        column.forceLayout();
-        if (root.pinLatest) root.scrollToEnd();
-        else if (root.scrollAnchor) {
-          const index = root.messages.findIndex(message => message.id === root.scrollAnchor.id);
-          const item = root.itemFor(index);
-          if (item) root.scrollTo(item.y + root.scrollAnchor.offset);
-        }
-        root.scrollAnchor = null;
-        if (root.revealMessageID) root.revealMatch();
-      });
-    }
-    function onMessageSent() { root.pinLatest = true; Qt.callLater(root.scrollToEnd); }
+    function onMessagesLoaded() { if (root.historyPresented) Qt.callLater(root.settleHistory); }
+    function onMessageSent() { root.pinLatest = true; if (root.historyPresented) Qt.callLater(root.scrollToEnd); }
     function onConversationReset() {
       root.clearTextSelection(); root.clearMessageSelection();
       if (root.searchOpen) root.closeSearch();
       root.pinLatest = true;
       if (root.active) root.showNotice("Conversation reset");
     }
+  }
+  function settleHistory() {
+    if (!historyPresented) return;
+    if (pinLatest) scrollToEnd();
+    else if (scrollAnchor) {
+      column.forceLayout();
+      const index = messages.findIndex(message => message.id === scrollAnchor.id);
+      const item = itemFor(index);
+      if (item) scrollTo(item.y + scrollAnchor.offset);
+    }
+    scrollAnchor = null;
+    if (revealMessageID) revealMatch();
+  }
+
+  // Hidden monitors keep their delegates and receive the finished reply once.
+  // Permission prompts and the compact activity line still follow the live data.
+  Binding {
+    target: historyModel
+    property: "rows"
+    when: root.historyPresented || !root.liveReply
+    value: root.messages
+    restoreMode: Binding.RestoreNone
   }
 
   Item { id: navigationFocus; focus: true }
@@ -584,7 +595,7 @@ FocusScope {
           }
           Repeater {
             id: rows
-            model: KeyedListModel { rows: root.messages; immutableRows: true }
+            model: KeyedListModel { id: historyModel; immutableRows: true }
             delegate: AssistantMessage {
               id: bubble
               required property var row

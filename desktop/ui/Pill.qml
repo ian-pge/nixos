@@ -1,6 +1,5 @@
 import Quickshell
 import QtQuick
-import Local.LiquidGlass
 import "./Theme.js" as Theme
 
 Item {
@@ -39,16 +38,10 @@ Item {
 
   Rectangle {
     objectName: "pill-background"
-    id: glassBackground
     anchors.fill: parent
     radius: height / 2
-    GlassShape { anchors.fill: parent; radius: glassBackground.radius; enabled: GlassState.enabled }
-    color: GlassState.enabled
-      ? Qt.alpha(Theme.background, 0.12) : Theme.background
+    color: Theme.background
 
-    Behavior on color {
-      ColorAnimation { duration: 220 }
-    }
     Rectangle {
       objectName: "pill-selection"
       anchors.fill: parent

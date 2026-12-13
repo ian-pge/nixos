@@ -87,6 +87,20 @@ ShellRoot {
       verify(flow.y >= bubble.y + bubble.height);
       compare(flow.layoutDirection, Qt.RightToLeft);
     }
+    function test_reader_avatars_survive_unrelated_updates_but_refresh_on_profile_changes() {
+      show();
+      const avatar = readers()[0];
+      beeperData.messages = [row(), row({id: "m2", seen: {alex: true}})];
+      compare(readers()[0], avatar);
+      beeperData.messages = beeperData.messages.slice(0, 1);
+      compare(readers()[0], avatar);
+      compare(Object.keys(beeperData.readReceiptCache.rows), ["m1"]);
+      beeperData.accounts = [{id: "account", user: {id: "camille"}}];
+      compare(readers().length, 1);
+      compare(readers()[0].modelData.id, "noe");
+      beeperData.messages = [row({seen: false})];
+      compare(readers().length, 0);
+    }
     function test_missing_photos_use_initials_and_unknown_people_never_use_group_or_sender_photos() {
       show({reactions: [{participantID: "alex", reactionKey: "❤️"}, {participantID: "missing", reactionKey: "🔥"}], seen: {alex: true, missing: true}});
       compare(chips()[0].modelData.person.title, "Alex Martin");
@@ -213,7 +227,8 @@ ShellRoot {
       verify(!messageItem.arriving);
       compare(added.opacity, 1); compare(added.scale, 1); compare(messageItem.opacity, 1);
       messageItem.message = Object.assign({}, messageItem.message, {reactions: []});
-      compare(chips().length, 0, "Offscreen removals must release immediately");
+      verify(!findChild(messageItem, "beeperMessageReactions")?.visible, "Offscreen removals must hide immediately");
+      tryVerify(() => !findChild(messageItem, "beeperMessageReactions"));
     }
     function test_z_visual_preview() {
       const path = Quickshell.env("BEEPER_PEOPLE_SCREENSHOT");

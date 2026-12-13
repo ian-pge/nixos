@@ -45,6 +45,34 @@ ShellRoot {
       tryVerify(() => surface.height > panel.height * 0.7);
       return surface;
     }
+    function test_navigation_never_saves_a_placeholder_over_an_unread_draft() {
+      panel.chooseChat(1);
+      panel.chooseChat(0);
+      beeperData.respond("getDraft", {text: "Kept on disk"});
+      beeperData.respond("getDraft", {});
+      panel.chooseChat(1);
+      beeperData.respond("getDraft", {text: "Kept on disk"});
+      compare(panel.composer.text, "Kept on disk");
+      panel.active = false;
+      compare(pending("saveDraft").length, 0);
+      panel.active = true;
+      beeperData.draftText = "";
+      panel.chooseChat(0);
+      compare(pending("saveDraft").length, 1);
+      compare(pending("saveDraft")[0].params.chatID, "other");
+      compare(pending("saveDraft")[0].params.text, "");
+    }
+    function test_confirmed_empty_draft_clears_the_cached_copy() {
+      panel.chooseChat(1);
+      beeperData.respond("getDraft", {text: "Previous draft"});
+      panel.chooseChat(0); beeperData.respond("getDraft", {text: ""});
+      panel.chooseChat(1); compare(beeperData.draftText, "Previous draft");
+      beeperData.respond("getDraft", {text: ""});
+      compare(beeperData.draftText, "");
+      panel.chooseChat(0); beeperData.respond("getDraft", {text: ""});
+      panel.chooseChat(1); compare(beeperData.draftText, "");
+      compare(pending("saveDraft").length, 0);
+    }
     function test_confirmed_send_collapses_without_touching_the_next_draft() {
       type("First message");
       const surface = expandComposer();

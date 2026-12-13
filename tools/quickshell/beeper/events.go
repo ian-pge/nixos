@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -30,7 +29,11 @@ func textField(m object, key string) string { v, _ := m[key].(string); return v 
 func boolField(m object, key string) bool   { v, _ := m[key].(bool); return v }
 func mapField(m object, key string) object  { v, _ := m[key].(map[string]any); return v }
 func dateField(m object, key string) time.Time {
-	t, _ := time.Parse(time.RFC3339Nano, textField(m, key))
+	value := textField(m, key)
+	if value == "" {
+		return time.Time{}
+	}
+	t, _ := time.Parse(time.RFC3339Nano, value)
 	return t
 }
 func (b *backend) runStream(ctx context.Context, c *beeper.Client, token string) {
@@ -68,13 +71,14 @@ func (b *backend) runStream(ctx context.Context, c *beeper.Client, token string)
 				if err == nil {
 					if syncErr := b.resync(ctx, c, !first, lastConnected); syncErr != nil {
 						b.emit("warning", object{"message": "Synchronization failed. Updates will be retried."})
+					} else {
+						lastConnected = connectedAt
 					}
 					if ctx.Err() == nil {
 						b.statusForContext(ctx, "connected", "Connected to Beeper")
 					}
 					first = false
 					backoff = time.Second
-					lastConnected = connectedAt
 					b.resumePending(ctx)
 					err = b.consume(ctx, conn, connectedAt)
 				}
@@ -159,68 +163,114 @@ func (b *backend) consume(ctx context.Context, conn *websocket.Conn, since time.
 			b.emit("messagesChanged", object{"chatID": e.ChatID})
 			b.emit("chatsChanged", object{})
 			if e.Type == "message.upserted" {
-				hydrated := map[string]bool{}
+				b.considerMessages(ctx, e.ChatID, since, e.Entries...)
+				if len(e.IDs) == 0 {
+					continue
+				}
+				hydrated := make(map[string]bool, len(e.Entries))
 				for _, m := range e.Entries {
 					hydrated[textField(m, "id")] = true
-					b.considerMessage(ctx, e.ChatID, m, since)
 				}
 				for _, id := range e.IDs {
 					if hydrated[id] {
 						continue
 					}
+					hydrated[id] = true
 					fetchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-					raw, err := b.raw(fetchCtx, "GET", messagePath(e.ChatID, id), nil)
+					m, err := b.getObject(fetchCtx, messagePath(e.ChatID, id))
 					cancel()
-					var m object
-					if err == nil && json.Unmarshal(raw, &m) == nil {
-						b.considerMessage(ctx, e.ChatID, m, since)
+					if err == nil {
+						b.considerMessages(ctx, e.ChatID, since, m)
 					}
 				}
 			}
 		}
 	}
 }
-func (b *backend) resync(ctx context.Context, c *beeper.Client, summary bool, since time.Time) error {
-	cursor := ""
-	chats := 0
-	messages := 0
+
+// Each caller decodes only the fields it needs from the catalog.
+func scanChats[T any](ctx context.Context, client *beeper.Client, visit func(T)) error {
 	seenCursors := map[string]bool{}
+	cursor := ""
 	for {
-		p := parameters{Cursor: cursor, Direction: "before"}
 		var page struct {
-			Items        []object `json:"items"`
-			HasMore      bool     `json:"hasMore"`
-			OldestCursor string   `json:"oldestCursor"`
+			Items        []T    `json:"items"`
+			HasMore      bool   `json:"hasMore"`
+			OldestCursor string `json:"oldestCursor"`
 		}
-		if err := c.Get(ctx, "v1/chats"+pageQuery(p), nil, &page); err != nil {
+		path := "v1/chats" + pageQuery(parameters{Cursor: cursor, Direction: "before"})
+		if err := client.Get(ctx, path, nil, &page); err != nil {
 			return err
 		}
-		b.mu.Lock()
-		for _, chat := range page.Items {
-			m := mapField(chat, "preview")
-			id := textField(m, "id")
-			_, alreadySeen := b.state.Seen[textField(chat, "id")+"\x00"+id]
-			if id != "" {
-				b.state.Seen[textField(chat, "id")+"\x00"+id] = time.Now().Unix()
-			}
-			if summary && !alreadySeen && dateField(m, "timestamp").After(since) && !boolField(m, "isSender") && !muted(chat) && !boolField(m, "isDeleted") {
-				if n, ok := chat["unreadCount"].(float64); ok && n > 0 {
-					chats++
-					messages += int(n)
-				}
-			}
+		for _, row := range page.Items {
+			visit(row)
 		}
-		b.state.LastSync = time.Now()
-		err := b.persistLocked()
-		b.mu.Unlock()
-		if err != nil {
-			return err
-		}
-		if !page.HasMore || page.OldestCursor == "" || seenCursors[page.OldestCursor] {
-			break
+		if !page.HasMore {
+			return nil
 		}
 		cursor = page.OldestCursor
+		if cursor == "" || seenCursors[cursor] {
+			return fail("pagination", "Could not finish counting unread conversations.")
+		}
 		seenCursors[cursor] = true
+	}
+}
+
+func (b *backend) resync(ctx context.Context, c *beeper.Client, summary bool, since time.Time) error {
+	type chat struct {
+		ID            string `json:"id"`
+		UnreadCount   int    `json:"unreadCount"`
+		IsMuted       bool   `json:"isMuted"`
+		IsLowPriority bool   `json:"isLowPriority"`
+		Snooze        object `json:"snooze"`
+		Preview       struct {
+			ID        string `json:"id"`
+			Timestamp string `json:"timestamp"`
+			IsSender  bool   `json:"isSender"`
+			IsDeleted bool   `json:"isDeleted"`
+		} `json:"preview"`
+	}
+
+	// Keep only the IDs and potential summary counts until the scan succeeds.
+	// A failed page must not suppress arrivals on the next reconnect.
+	previews := map[string]int{}
+	err := scanChats(ctx, c, func(row chat) {
+		m := row.Preview
+		if m.ID == "" {
+			return
+		}
+		key := row.ID + "\x00" + m.ID
+		if _, exists := previews[key]; exists {
+			return
+		}
+		previews[key] = 0
+		if !summary || row.UnreadCount <= 0 || m.IsSender || m.IsDeleted || row.IsMuted || row.IsLowPriority {
+			return
+		}
+		stamp, _ := time.Parse(time.RFC3339Nano, m.Timestamp)
+		if stamp.After(since) && !dateField(row.Snooze, "snoozeUntil").After(time.Now()) {
+			previews[key] = row.UnreadCount
+		}
+	})
+	if err != nil {
+		return err
+	}
+
+	chats, messages := 0, 0
+	b.mu.Lock()
+	now := time.Now()
+	for key, count := range previews {
+		if _, seen := b.state.Seen[key]; !seen && count > 0 {
+			chats++
+			messages += count
+		}
+		b.state.Seen[key] = now.Unix()
+	}
+	b.state.LastSync = now
+	err = b.persistLocked()
+	b.mu.Unlock()
+	if err != nil {
+		return err
 	}
 	if summary && chats > 0 && b.notifications != nil {
 		b.notifications.send("Messages received while disconnected", fmt.Sprintf("%d unread message(s) in %d conversation(s)", messages, chats), "", "", object{}, true)
@@ -263,23 +313,18 @@ func (b *backend) priorityAttention(ctx context.Context, chatID string, chat, me
 		}
 	}
 	if len(mentions) > 0 && len(selfIDs) == 0 && textField(chat, "accountID") != "" {
-		if raw, err := b.raw(ctx, "GET", "v1/accounts/"+url.PathEscape(textField(chat, "accountID")), nil); err == nil {
-			var account object
-			if json.Unmarshal(raw, &account) == nil {
-				self := textField(mapField(account, "user"), "id")
-				for _, id := range mentions {
-					if self != "" && id == self {
-						return true
-					}
+		if account, err := b.getObject(ctx, "v1/accounts/"+url.PathEscape(textField(chat, "accountID"))); err == nil {
+			self := textField(mapField(account, "user"), "id")
+			for _, id := range mentions {
+				if self != "" && id == self {
+					return true
 				}
 			}
 		}
 	}
 	if linked := textField(message, "linkedMessageID"); linked != "" {
-		if raw, err := b.raw(ctx, "GET", messagePath(chatID, linked), nil); err == nil {
-			var replyTo object
-			return json.Unmarshal(raw, &replyTo) == nil && boolField(replyTo, "isSender")
-		}
+		replyTo, err := b.getObject(ctx, messagePath(chatID, linked))
+		return err == nil && boolField(replyTo, "isSender")
 	}
 	return false
 }
@@ -299,32 +344,55 @@ func notificationCandidate(m object, since time.Time) bool {
 	}
 	return true
 }
-func (b *backend) considerMessage(ctx context.Context, chatID string, m object, since time.Time) {
-	id := textField(m, "id")
-	if id == "" {
+func (b *backend) considerMessages(ctx context.Context, chatID string, since time.Time, messages ...object) {
+	if len(messages) == 0 {
 		return
 	}
-	key := chatID + "\x00" + id
+	// A WebSocket batch belongs to one chat. Commit all IDs atomically before
+	// any sound, including arrivals in the focused conversation.
+	var arrivals []object
 	b.mu.Lock()
-	_, seen := b.state.Seen[key]
-	b.state.Seen[key] = time.Now().Unix()
-	err := b.persistLocked()
+	now := time.Now().Unix()
+	changed := false
+	for _, m := range messages {
+		id := textField(m, "id")
+		if id == "" {
+			continue
+		}
+		key := chatID + "\x00" + id
+		last, seen := b.state.Seen[key]
+		if last != now {
+			b.state.Seen[key] = now
+			changed = true
+		}
+		if !seen && b.notifications != nil && notificationCandidate(m, since) {
+			arrivals = append(arrivals, m)
+		}
+	}
+	var err error
+	if changed {
+		err = b.persistLocked()
+	}
 	b.mu.Unlock()
-	// The shell suppresses chat banners while open but still plays the sound,
-	// including for the focused conversation. Do not discard that arrival here.
-	if seen || err != nil || !notificationCandidate(m, since) || b.notifications == nil {
+	if err != nil || len(arrivals) == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	raw, err := b.raw(ctx, "GET", chatPath(chatID), nil)
+
+	fetchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	chat, err := b.getObject(fetchCtx, chatPath(chatID))
+	cancel()
 	if err != nil {
 		return
 	}
-	var chat object
-	if json.Unmarshal(raw, &chat) != nil {
-		return
+	for _, m := range arrivals {
+		b.notifyMessage(ctx, chatID, chat, m)
 	}
+}
+
+func (b *backend) notifyMessage(ctx context.Context, chatID string, chat, m object) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	id := textField(m, "id")
 	if muted(chat) && (!boolField(chat, "isLowPriority") || !b.priorityAttention(ctx, chatID, chat, m)) {
 		return
 	}
@@ -393,19 +461,9 @@ func (b *backend) notificationImage(ctx context.Context, source string) string {
 	if source == "" {
 		return ""
 	}
-	if !strings.HasPrefix(source, "file:") && !filepath.IsAbs(source) {
-		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		defer cancel()
-		raw, err := b.raw(ctx, "POST", "v1/assets/download", object{"url": source})
-		var downloaded struct {
-			SrcURL string `json:"srcURL"`
-		}
-		if err != nil || json.Unmarshal(raw, &downloaded) != nil || downloaded.SrcURL == "" {
-			return ""
-		}
-		source = downloaded.SrcURL
-	}
-	path, err := localPath(source)
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	path, err := b.localMediaPath(ctx, source)
 	if err != nil {
 		return ""
 	}
@@ -444,13 +502,9 @@ func (b *backend) resolvePending(ctx context.Context, chat, id string) {
 		case <-time.After(2 * time.Second):
 		}
 		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		r, err := b.raw(cctx, "GET", messagePath(chat, id), nil)
+		m, err := b.getObject(cctx, messagePath(chat, id))
 		cancel()
 		if err != nil {
-			continue
-		}
-		var m object
-		if json.Unmarshal(r, &m) != nil {
 			continue
 		}
 		status := textField(mapField(m, "sendStatus"), "status")
@@ -466,6 +520,7 @@ func (b *backend) resolvePending(ctx context.Context, chat, id string) {
 			delete(b.state.Pending, id)
 			_ = b.persistLocked()
 			b.mu.Unlock()
+			addPlainText(m)
 			b.emit("pendingResolved", object{"chatID": chat, "pendingMessageID": id, "message": m})
 			return
 		}

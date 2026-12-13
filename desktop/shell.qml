@@ -2,7 +2,6 @@ import Quickshell
 import Quickshell.Hyprland
 import QtQuick
 import "./bar"
-import "./ui"
 import "./features/assistant"
 import "./features/audio"
 import "./features/auth"
@@ -30,7 +29,6 @@ ShellRoot {
   readonly property var services: featureRegistry
   readonly property var coordinator: panels
   readonly property var bars: barVariants.instances
-  GlassController {}
   KeyboardCheatsheet {}
   WorkspaceMonitorSync {}
 
@@ -66,7 +64,6 @@ ShellRoot {
     readonly property var storage: storageFeature
     readonly property var updates: updatesFeature
     readonly property var usage: usageFeature
-    readonly property var spinner: spinnerFeature
   }
   ShellCoordinator {
     id: panels
@@ -131,11 +128,6 @@ ShellRoot {
     id: notificationsFeature
     suppressNativeBeeper: messageData.connected && !messageData.demo
     suppressChatBanners: messengerController.visible
-  }
-  BusyGlyph {
-    id: spinnerFeature
-    running: updatesFeature.checking || updatesFeature.busy || networkFeature.loading || networkFeature.speedTestRunning
-      || bluetoothFeature.scanning || dictationFeature.transcribing
   }
 
   Variants {

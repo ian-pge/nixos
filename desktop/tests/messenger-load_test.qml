@@ -2,13 +2,12 @@ import Quickshell
 import QtQuick
 
 // Compile the actual integration graph without instantiating desktop services.
-// Run with the packaged Quickshell (Qt Multimedia + Liquid Glass), offscreen,
-// and a private D-Bus session. No real account, microphone or message is used.
+// Run with the packaged Quickshell and a private D-Bus session.
 ShellRoot {
   Component.onCompleted: {
     let failures = 0;
     for (const name of ["../features/messenger/BeeperData.qml", "../features/messenger/BeeperPanel.qml", "../shell/BeeperBubble.qml",
-        "../shell/MessengerController.qml", "../shell/GlassController.qml", "../shell/ShellCoordinator.qml", "../shell.qml",
+        "../shell/MessengerController.qml", "../shell/ShellCoordinator.qml", "../shell.qml",
         "../shell/MessengerHost.qml",
         "../features/notifications/NotificationData.qml", "../bar/CentralCapsule.qml", "../bar/Bar.qml"]) {
       const component = Qt.createComponent("file://" + Quickshell.shellDir + "/" + name);

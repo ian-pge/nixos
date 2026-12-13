@@ -43,6 +43,15 @@ ShellRoot {
       compare(beeperData.draftText, "Keep A");
       verify(!beeperData.requests.some(request => ["read", "unread", "send"].includes(request.method)));
     }
+    function test_pending_event_refresh_never_reloads_a_different_chat() {
+      beeperData.selectChat("a");
+      beeperData.respond("messages", {items: []});
+      beeperData.acceptLine(JSON.stringify({event: "messagesChanged", data: {chatID: "a"}}));
+      beeperData.selectChat("b");
+      beeperData.respond("messages", {items: []});
+      wait(150);
+      compare(messages().length, 0);
+    }
     function test_notification_target_bypasses_pending_navigation() {
       beeperData.selectChat("a", "", true);
       compare(messages().length, 0);

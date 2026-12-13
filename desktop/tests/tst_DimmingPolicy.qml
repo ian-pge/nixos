@@ -19,7 +19,7 @@ ShellRoot {
     function init() {
       for (const policy of [first, second]) {
         policy.centralMode = "workspaces"; policy.chatOpen = false;
-        policy.specialWorkspaceOpen = false; policy.opaqueTheme = true;
+        policy.specialWorkspaceOpen = false;
       }
     }
     function cleanup() { if (results.failed) console.error("FAILED", qtest_results.functionName); }
@@ -66,14 +66,6 @@ ShellRoot {
       verify(!first.shellBackdropWanted && second.shellBackdropWanted);
       second.centralMode = "volume";
       verify(first.requested && !second.requested);
-    }
-    function test_glass_does_not_receive_a_shell_backdrop() {
-      first.chatOpen = true;
-      verify(first.requested); verify(!first.shellSuppressed); verify(first.shellBackdropWanted);
-      first.opaqueTheme = false;
-      verify(first.requested); verify(first.shellSuppressed); verify(!first.shellBackdropWanted);
-      first.specialWorkspaceOpen = true;
-      verify(first.compositorOwnsBackdrop); verify(first.requested);
     }
   }
 }

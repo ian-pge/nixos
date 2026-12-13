@@ -1,5 +1,4 @@
 import QtQuick
-import Local.LiquidGlass
 import "../ui/Theme.js" as Theme
 import "../ui/Morph.js" as Morph
 import "../ui"
@@ -10,7 +9,6 @@ Item {
   id: root
   property bool expanded: false
   property bool animate: true
-  property bool glassEnabled: GlassState.enabled
   property real barTop: 10
   property real workAreaTop: 46
   // Match the outer frame of a full-height tiled Hyprland window. These are
@@ -58,11 +56,7 @@ Item {
     : Morph.outgoing(fromChatOpacity, transitionTime)
   readonly property Item surfaceItem: surface
   readonly property Item contentItem: content
-  readonly property color surfaceColor: glassEnabled ? Qt.alpha(Theme.background, 0.12) : Theme.background
   visible: expanded || progress > 0
-  // Keep the visual subtree enabled through closing: GlassShape's native
-  // collector ignores effectively disabled items, including disabled parents.
-  // Only interactive content is disabled when the close starts.
 
   function captureCapsule() {
     capsuleWidth = Math.max(0, Math.min(width, sourceWidth));
@@ -143,13 +137,8 @@ Item {
     x: root.geometry.x
     y: root.geometry.y
     radius: Math.min(height / 2, Theme.barSize(18))
-    color: root.surfaceColor
+    color: Theme.background
     clip: true
-    GlassShape {
-      objectName: "beeperGlassShape"
-      anchors.fill: parent; radius: surface.radius
-      enabled: root.glassEnabled && root.visible
-    }
     Item {
       id: content
       enabled: root.expanded

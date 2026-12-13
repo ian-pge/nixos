@@ -266,4 +266,23 @@
       "ctrl-w" = "pane::CloseActiveItem";
     };
   }
+  {
+    # Typst: show the place under the cursor in typster's preview.
+    context = "Editor && extension == typ && !menu";
+    bindings = {
+      "ctrl-alt-t" = [
+        "task::Spawn"
+        {task_name = "typster : montre-moi ici";}
+      ];
+    };
+  }
+  {
+    context = "Editor && extension == typ && VimControl && vim_mode == normal && !menu";
+    bindings = {
+      "space t" = [
+        "task::Spawn"
+        {task_name = "typster : montre-moi ici";}
+      ];
+    };
+  }
 ]

@@ -118,14 +118,13 @@ PanelWindow {
     centralMode: centerMorph.targetMode
     chatOpen: messengerSurface.active || bottomNotch.active
     specialWorkspaceOpen: (window.hyprlandMonitor?.lastIpcObject?.specialWorkspace?.id ?? 0) < 0
-    opaqueTheme: !GlassState.enabled
   }
 
   PanelBackdrop {
     id: panelBackdrop
     objectName: "panelBackdrop"
     shown: dimmingPolicy.shellBackdropWanted
-    suppressed: dimmingPolicy.shellSuppressed
+    suppressed: dimmingPolicy.compositorOwnsBackdrop
   }
 
   Item {

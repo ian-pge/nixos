@@ -71,6 +71,46 @@ ShellRoot {
       wait(150);
       compare(pending("messages").length, 0, "Opening starts at the latest messages, not the oldest page");
     }
+    function test_unchanged_scan_keeps_the_sidebar_and_supersedes_older_pages() {
+      const rows = [{id: "chat-0", title: "First", network: "Telegram", unreadCount: 2}];
+      seedStates(rows);
+      const before = beeperData.chats, filtered = panel.filteredChats;
+      beeperData.refreshChats(false);
+      beeperData.refreshUnreadCounts();
+      beeperData.respond("chatStates", stateSnapshot(rows));
+      verify(beeperData.chats === before);
+      verify(panel.filteredChats === filtered);
+      beeperData.respond("chats", {items: [Object.assign({}, rows[0], {unreadCount: 0})]});
+      assertState("chat-0", 2, false, 1);
+    }
+    function test_repeated_page_preserves_rows_and_an_edit_only_replaces_its_target() {
+      seedHistory();
+      const before = beeperData.messages;
+      beeperData.loadMessages(false);
+      beeperData.respond("messages", {items: messages(50, 10)});
+      verify(beeperData.messages === before);
+      const page = messages(50, 10);
+      page[5].text = "Edited";
+      beeperData.loadMessages(false);
+      beeperData.respond("messages", {items: page});
+      verify(beeperData.messages[24] === before[24]);
+      compare(beeperData.quote("message-55").message.text, "Edited");
+      verify(beeperData.messages[26] === before[26]);
+    }
+    function test_click_starts_history_immediately_even_during_keyboard_navigation() {
+      beeperData.navigationLoadDelay = 90;
+      beeperData.replaceChats(chats(0, 3));
+      panel.chooseChat(1);
+      verify(beeperData.historyLoadPending);
+      const sidebar = findChild(panel, "beeperSidebar");
+      sidebar.chatSelected(1);
+      verify(!beeperData.historyLoadPending);
+      compare(pending("messages")[0].params.chatID, "chat-1");
+      sidebar.chatSelected(2);
+      compare(pending("messages")[1].params.chatID, "chat-2");
+      wait(130);
+      compare(pending("messages").length, 2);
+    }
     function test_opening_stays_at_latest_when_message_layout_finishes_later() {
       seedHistory();
       const list = findChild(panel, "beeperMessages");

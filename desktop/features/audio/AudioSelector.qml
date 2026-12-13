@@ -173,7 +173,6 @@ FocusScope {
         anchors.bottomMargin: 2
         radius: 10
         selected: row.selected
-        accent: Theme.sideVolume
       }
 
       Text {

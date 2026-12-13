@@ -1,6 +1,4 @@
 import QtQuick
-import Local.LiquidGlass
-import "../ui"
 import "../ui/Theme.js" as Theme
 
 Item {
@@ -24,10 +22,7 @@ Item {
     objectName: "barBlockBackground"
     anchors.fill: parent
     radius: Math.min(Theme.barSize(18), width / 2, height / 2)
-    color: GlassState.enabled
-      ? Qt.alpha(Theme.background, 0.12) : Theme.background
-    GlassShape { anchors.fill: parent; radius: parent.radius; enabled: GlassState.enabled }
-    Behavior on color { ColorAnimation { duration: 220 } }
+    color: Theme.background
   }
   Rectangle {
     objectName: "barBlockSelection"

@@ -6,10 +6,9 @@ import "Morph.js" as Morph
 Scale {
   required property Item surface
   required property Item content
-  readonly property var factors: Morph.contentScale(surface, content)
 
   origin.x: content.width / 2
   origin.y: content.height / 2
-  xScale: factors.x
-  yScale: factors.y
+  xScale: Morph.axisScale(surface.width, content.width)
+  yScale: Morph.axisScale(surface.height, content.height)
 }

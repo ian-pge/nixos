@@ -186,10 +186,7 @@ func TestPublicRoutesPreservePaginationAndEscapedIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var page object
-	if json.Unmarshal(r.(json.RawMessage), &page) != nil {
-		t.Fatal("invalid result")
-	}
+	page := r.(object)
 	if !boolField(page, "hasMore") || textField(page, "oldestCursor") != "next" {
 		t.Fatal("lost pagination")
 	}
@@ -215,10 +212,7 @@ func TestConversationSearchPreservesQueryScopeAndOpaquePagination(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	var page object
-	if err := json.Unmarshal(result.(json.RawMessage), &page); err != nil {
-		t.Fatal(err)
-	}
+	page := result.(object)
 	if !boolField(page, "hasMore") || textField(page, "oldestCursor") != "next opaque" {
 		t.Fatal("search pagination was lost")
 	}
@@ -422,10 +416,7 @@ func TestRetrieveQuotedMessageUsesPublicRouteAndPlainText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var message object
-	if json.Unmarshal(r.(json.RawMessage), &message) != nil {
-		t.Fatal("invalid message result")
-	}
+	message := r.(object)
 	if textField(message, "plainText") != "Quoted text 🌿" || textField(message, "senderName") != "Camille" {
 		t.Fatalf("quote lost original content or sender: %v", message)
 	}
@@ -649,12 +640,15 @@ func TestUploadUsesOfficialMultipartEndpoint(t *testing.T) {
 		if r.Method != "POST" || r.URL.Path != "/v1/assets/upload" {
 			t.Error("wrong endpoint")
 		}
-		f, _, err := r.FormFile("file")
+		f, header, err := r.FormFile("file")
 		if err != nil {
 			t.Error(err)
 			return
 		}
 		defer f.Close()
+		if r.ContentLength <= header.Size || header.Filename != "vocal.ogg" {
+			t.Errorf("missing upload length or file name: %d, %q", r.ContentLength, header.Filename)
+		}
 		data, _ := io.ReadAll(f)
 		if string(data) != "voice bytes" {
 			t.Error("corrupted upload")
@@ -693,6 +687,35 @@ func (n *fakeNotifications) send(title, body, image, network string, target obje
 }
 func (n *fakeNotifications) close()     {}
 func (n *fakeNotifications) count() int { n.mu.Lock(); defer n.mu.Unlock(); return len(n.items) }
+
+func TestNotificationBatchUsesOneChatLookupAndPersistsEveryID(t *testing.T) {
+	var calls atomic.Int32
+	b, _ := testBackend(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		jsonResponse(w, object{"id": "chat", "title": "Camille"})
+	})
+	n := &fakeNotifications{}
+	b.notifications = n
+	since := time.Now().Add(-time.Minute)
+	now := time.Now().Format(time.RFC3339Nano)
+	first := object{"id": "one", "timestamp": now, "text": "Bonjour"}
+	second := object{"id": "two", "timestamp": now, "text": "Ça va ?"}
+	outgoing := object{"id": "three", "timestamp": now, "isSender": true}
+	b.considerMessages(b.ctx, "chat", since, first, first, outgoing, second)
+	state, err := loadState(b.stateDir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Seen) != 3 {
+		t.Fatalf("expected all three messages on disk, got %v", state.Seen)
+	}
+	b.state = state
+	b.considerMessages(b.ctx, "chat", since, first, second)
+	if calls.Load() != 1 || n.count() != 2 || n.items[0].body != "Bonjour" || n.items[1].body != "Ça va ?" {
+		t.Fatalf("got %d chat lookups and notifications %+v", calls.Load(), n.items)
+	}
+}
+
 func TestNotificationsAreDurableAndKeepSoundForVisibleChats(t *testing.T) {
 	var isMuted atomic.Bool
 	b, _ := testBackend(t, func(w http.ResponseWriter, r *http.Request) {
@@ -704,8 +727,8 @@ func TestNotificationsAreDurableAndKeepSoundForVisibleChats(t *testing.T) {
 	m := func(id string) object {
 		return object{"id": id, "text": "bonjour", "senderName": "Camille", "type": "TEXT", "timestamp": time.Now().Format(time.RFC3339Nano)}
 	}
-	b.considerMessage(b.ctx, "chat", m("one"), since)
-	b.considerMessage(b.ctx, "chat", m("one"), since)
+	b.considerMessages(b.ctx, "chat", since, m("one"))
+	b.considerMessages(b.ctx, "chat", since, m("one"))
 	if n.count() != 1 {
 		t.Fatal("duplicate notification")
 	}
@@ -714,22 +737,22 @@ func TestNotificationsAreDurableAndKeepSoundForVisibleChats(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.state = s
-	b.considerMessage(b.ctx, "chat", m("one"), since)
+	b.considerMessages(b.ctx, "chat", since, m("one"))
 	if n.count() != 1 {
 		t.Fatal("duplicate after restart")
 	}
 	b.view = parameters{ChatID: "chat", Focused: true, AtLatest: true}
-	b.considerMessage(b.ctx, "chat", m("two"), since)
+	b.considerMessages(b.ctx, "chat", since, m("two"))
 	if n.count() != 2 || n.items[1].silent {
 		t.Fatal("the visible chat must still produce an audible arrival for the shell")
 	}
 	b.view.Focused = false
-	b.considerMessage(b.ctx, "chat", m("three"), since)
+	b.considerMessages(b.ctx, "chat", since, m("three"))
 	if n.count() != 3 || n.items[2].silent {
 		t.Fatal("background view suppressed notification")
 	}
 	isMuted.Store(true)
-	b.considerMessage(b.ctx, "chat", m("four"), since)
+	b.considerMessages(b.ctx, "chat", since, m("four"))
 	if n.count() != 3 {
 		t.Fatal("muted chat notified")
 	}
@@ -814,8 +837,8 @@ func TestDirectChatNotificationUsesTheParticipantPhoto(t *testing.T) {
 	})
 	n := &fakeNotifications{}
 	b.notifications = n
-	b.considerMessage(b.ctx, "chat", object{"id": "one", "text": "bonjour", "senderID": "camille", "senderName": "Camille",
-		"type": "TEXT", "timestamp": time.Now().Format(time.RFC3339Nano)}, time.Now().Add(-time.Minute))
+	b.considerMessages(b.ctx, "chat", time.Now().Add(-time.Minute), object{"id": "one", "text": "bonjour", "senderID": "camille", "senderName": "Camille",
+		"type": "TEXT", "timestamp": time.Now().Format(time.RFC3339Nano)})
 	if n.count() != 1 || n.items[0].image != fileURL(avatar) {
 		t.Fatalf("direct chat notification must carry the contact's photo, got %+v", n.items)
 	}
@@ -843,6 +866,40 @@ func TestNotificationCandidatesExcludeHistoricalAndMutatedMessages(t *testing.T)
 		t.Fatal("snooze ignored")
 	}
 }
+func TestResyncDoesNotLoseSummaryOnPartialFailure(t *testing.T) {
+	var failed atomic.Bool
+	now := time.Now().Format(time.RFC3339Nano)
+	b, _ := testBackend(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("cursor") != "" {
+			if !failed.Swap(true) {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				jsonResponse(w, object{"error": "temporarily unavailable"})
+				return
+			}
+			jsonResponse(w, demoPage(nil))
+			return
+		}
+		preview := object{"id": "m", "timestamp": now}
+		jsonResponse(w, object{"items": []object{
+			{"id": "one", "unreadCount": 2, "preview": preview},
+			{"id": "two", "unreadCount": 3, "isLowPriority": true, "preview": preview},
+			{"id": "three", "unreadCount": 4, "isMuted": true, "preview": preview},
+		}, "hasMore": true, "oldestCursor": "next"})
+	})
+	n := &fakeNotifications{}
+	b.notifications = n
+	since := time.Now().Add(-time.Minute)
+	if err := b.resync(b.ctx, b.client, true, since); err == nil || len(b.state.Seen) != 0 || n.count() != 0 {
+		t.Fatal("incomplete sync committed unseen previews")
+	}
+	if err := b.resync(b.ctx, b.client, true, since); err != nil {
+		t.Fatal(err)
+	}
+	if n.count() != 1 || !n.items[0].silent || n.items[0].body != "2 unread message(s) in 1 conversation(s)" {
+		t.Fatalf("wrong summary after retry: %+v", n.items)
+	}
+}
+
 func TestResyncPaginatesSilentlyAndOnlySummarizesOnce(t *testing.T) {
 	var calls atomic.Int32
 	now := time.Now().Format(time.RFC3339Nano)

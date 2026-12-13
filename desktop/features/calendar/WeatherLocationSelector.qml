@@ -31,7 +31,7 @@ FocusScope {
 
   Rectangle {
     width: parent.width; height: 34; radius: 7
-    color: GlassState.enabled ? Qt.alpha(Theme.foreground, 0.06) : Theme.surfaceRaised
+    color: Theme.surfaceRaised
     TextInput {
       id: searchInput
       objectName: "locationSearchInput"
@@ -96,7 +96,6 @@ FocusScope {
       width: results.width; height: 46; radius: 10
       selected: index === root.selectedIndex
       accent: Theme.sideWeather
-      solid: true
       Text {
         objectName: "weatherName" + row.index
         x: 10; y: 4; width: parent.width - 20; height: 20

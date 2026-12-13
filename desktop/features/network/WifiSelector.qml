@@ -9,7 +9,6 @@ FocusScope {
 
   required property var controller
   function uiSize(value) { return controller.speedTestExpanded ? value : Theme.barSize(value); }
-  property string spinnerFrame: "loader-circle"
   signal closeRequested()
   readonly property var selectedNetwork: controller.entries.length > 0
     ? controller.entries[Math.min(controller.selectedIndex,
@@ -335,7 +334,7 @@ FocusScope {
         anchors.left: parent.left
         anchors.leftMargin: root.uiSize(15)
         y: root.uiSize(8)
-        name: root.spinnerFrame; spinning: true
+        name: "loader-circle"; spinning: true
         color: Theme.sideNetwork
         size: root.uiSize(15)
 

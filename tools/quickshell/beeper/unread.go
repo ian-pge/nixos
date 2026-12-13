@@ -23,35 +23,21 @@ func (b *backend) chatStates(ctx context.Context) (object, error) {
 		IsMarkedUnread bool   `json:"isMarkedUnread"`
 		IsLowPriority  bool   `json:"isLowPriority"`
 	}
-	byID := map[string]chat{}
-	seenCursors := map[string]bool{}
-	cursor := ""
-	for {
-		var page struct {
-			Items        []chat `json:"items"`
-			HasMore      bool   `json:"hasMore"`
-			OldestCursor string `json:"oldestCursor"`
+	positions := map[string]int{}
+	items := []chat{}
+	err = scanChats(ctx, client, func(row chat) {
+		if row.ID == "" {
+			return
 		}
-		if err := client.Get(ctx, "v1/chats"+pageQuery(parameters{Cursor: cursor, Direction: "before"}), nil, &page); err != nil {
-			return nil, err
+		if pos, exists := positions[row.ID]; exists {
+			items[pos] = row
+			return
 		}
-		for _, row := range page.Items {
-			if row.ID != "" {
-				byID[row.ID] = row
-			}
-		}
-		if !page.HasMore {
-			break
-		}
-		cursor = page.OldestCursor
-		if cursor == "" || seenCursors[cursor] {
-			return nil, fail("pagination", "Could not finish counting unread conversations.")
-		}
-		seenCursors[cursor] = true
-	}
-	items := make([]chat, 0, len(byID))
-	for _, row := range byID {
+		positions[row.ID] = len(items)
 		items = append(items, row)
+	})
+	if err != nil {
+		return nil, err
 	}
 	return object{"items": items}, nil
 }

@@ -1,5 +1,4 @@
 import QtQuick
-import Local.LiquidGlass
 import "../ui"
 import "../ui/Theme.js" as Theme
 import "../ui/Morph.js" as Morph
@@ -58,15 +57,12 @@ Rectangle {
     || updateSelectorKeyboardActive || appLauncherKeyboardActive
   function restoreFocus() {
     if (!keyboardSelectorActive || notificationActive) return;
-    const widget = ({audio: audioSelector, calendar: calendarPanel, system: systemPanel,
-      storage: storagePanel, wifi: wifiSelector, bluetooth: bluetoothSelector, updates: updateSelector,
-      launcher: appLauncher})[coordinator.mode];
+    const widget = contentViews[coordinator.mode];
     if (widget) widget.forceActiveFocus();
   }
 
   objectName: "centerMorph"
   z: 2
-  GlassShape { objectName: "capsuleGlassShape"; anchors.fill: parent; radius: root.radius; enabled: GlassState.enabled && root.drawBackground }
   // Notifications can render in the normal bar, but do not reveal it over video.
   readonly property bool overlayVisible: root.notificationActive || interactionVisible
   readonly property bool interactionVisible: root.volumeOverlayActive
@@ -81,8 +77,6 @@ Rectangle {
   property bool overlayDuringChat: false
   readonly property bool returningFromChat: root.messengerHost.presented && !root.messengerHost.active
   readonly property bool chatHandoff: root.messengerHost.presented && !drawBackground
-  // Exactly one material during handoff. Independent OSDs only have their own
-  // glass while the chat is open, not while it transforms back into the bar.
   readonly property bool drawBackground: !root.messengerHost.presented
     || (root.messengerHost.active && overlayDuringChat && overlayReveal > 0)
   Behavior on overlayReveal { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
@@ -100,50 +94,19 @@ Rectangle {
     : root.mediaOverlayActive ? "media"
     : root.volumeOverlayActive ? "volume"
     : root.brightnessOverlayActive ? "brightness" : "workspaces"
-  readonly property real preferredWidth: root.notificationActive
-    ? notificationPopup.implicitWidth : root.dictationOverlayActive
-    ? voiceDictationIndicator.implicitWidth
-    : root.systemPanelActive ? maximumWidth
-    : root.storagePanelActive ? maximumWidth
-    : root.calendarActive ? calendarMaximumWidth
-    : root.audioSelectorActive ? audioSelector.implicitWidth
-    : root.appLauncherActive ? appLauncher.implicitWidth
-    : root.updateSelectorActive ? updateSelector.implicitWidth
-    : root.wifiSelectorActive ? wifiSelector.implicitWidth
-    : root.bluetoothSelectorActive ? bluetoothSelector.implicitWidth
-    : root.mediaOverlayActive ? nowPlayingIndicator.implicitWidth
-    : root.volumeOverlayActive ? volumeIndicator.implicitWidth
-    : root.brightnessOverlayActive ? brightnessIndicator.implicitWidth
-    : workspaceSwitcher.implicitWidth
+  readonly property real preferredWidth: contentViews[targetMode].implicitWidth
   readonly property real maximumWidth: Math.min(panelWidth, parent ? parent.width : panelWidth)
   readonly property real calendarMaximumWidth: Math.min(calendarPanelWidth, parent ? parent.width : calendarPanelWidth)
   readonly property real workspaceMaximumWidth: parent ? parent.width : workspaceSwitcher.implicitWidth
   readonly property real targetWidth: Math.min(preferredWidth,
     modeMaximumWidth(targetMode))
-  readonly property real targetHeight: root.notificationActive
-    ? notificationPopup.implicitHeight : root.dictationOverlayActive
-    ? voiceDictationIndicator.implicitHeight
-    : root.systemPanelActive ? systemPanel.implicitHeight
-    : root.storagePanelActive ? storagePanel.implicitHeight
-    : root.calendarActive ? calendarPanel.implicitHeight
-    : root.audioSelectorActive ? audioSelector.implicitHeight
-    : root.appLauncherActive ? appLauncher.implicitHeight
-    : root.updateSelectorActive ? updateSelector.implicitHeight
-    : root.wifiSelectorActive ? wifiSelector.implicitHeight
-    : root.bluetoothSelectorActive ? bluetoothSelector.implicitHeight
-    : root.mediaOverlayActive ? nowPlayingIndicator.implicitHeight
-    : root.volumeOverlayActive ? volumeIndicator.implicitHeight
-    : root.brightnessOverlayActive ? brightnessIndicator.implicitHeight
-    : workspaceSwitcher.implicitHeight
-  readonly property var contentModes: ["workspaces", "volume", "audio",
-    "brightness", "dictation", "media", "wifi", "bluetooth",
-    "launcher", "updates", "notification", "calendar", "system", "storage"]
+  readonly property real targetHeight: contentViews[targetMode].implicitHeight
+  readonly property var contentModes: Object.keys(contentViews)
   readonly property var contentViews: ({workspaces: workspaceSwitcher, volume: volumeIndicator,
     audio: audioSelector, brightness: brightnessIndicator, dictation: voiceDictationIndicator,
     media: nowPlayingIndicator, wifi: wifiSelector, bluetooth: bluetoothSelector,
     launcher: appLauncher, updates: updateSelector,
     notification: notificationPopup, calendar: calendarPanel, system: systemPanel, storage: storagePanel})
-  property string visualSourceMode: "workspaces"
   property string visualTargetMode: "workspaces"
   property real transitionProgress: 1
   property var startOpacities: ({ "workspaces": 1 })
@@ -152,22 +115,27 @@ Rectangle {
   property var chatSourceWidths: ({})
   property string chatSourceMode: "workspaces"
 
-  function captureChatSource() {
-    if (messengerHost.active) return;
+  function captureContent() {
     const weights = {}, widths = {};
     for (const mode of contentModes) {
       weights[mode] = contentOpacity(mode);
       widths[mode] = weights[mode] > 0.001 ? contentViews[mode].width : naturalContentWidth(mode);
     }
-    chatSourceOpacities = weights;
-    chatSourceWidths = widths;
+    return {weights, widths};
+  }
+
+  function captureChatSource() {
+    if (messengerHost.active) return;
+    const captured = captureContent();
+    chatSourceOpacities = captured.weights;
+    chatSourceWidths = captured.widths;
     chatSourceMode = visualTargetMode;
     overlayDuringChat = ["volume", "brightness", "notification", "dictation"].includes(targetMode);
   }
 
   function settleContent(mode) {
     contentTransition.stop();
-    visualSourceMode = mode; visualTargetMode = mode;
+    visualTargetMode = mode;
     startOpacities = ({ [mode]: 1 });
     startLayoutWidths = ({});
     transitionProgress = 1;
@@ -182,7 +150,7 @@ Rectangle {
       contentTransition.stop();
       startOpacities = chatSourceOpacities;
       startLayoutWidths = chatSourceWidths;
-      visualSourceMode = chatSourceMode; visualTargetMode = chatSourceMode;
+      visualTargetMode = chatSourceMode;
       transitionProgress = 0;
       if (targetMode === chatSourceMode) contentTransition.restart();
       else startContentTransition(chatSourceMode, targetMode);
@@ -202,7 +170,7 @@ Rectangle {
       contentTransition.stop();
       startOpacities = ({});
       startLayoutWidths = ({});
-      visualSourceMode = targetMode; visualTargetMode = targetMode;
+      visualTargetMode = targetMode;
       transitionProgress = 0;
       contentTransition.restart();
     }
@@ -223,7 +191,7 @@ Rectangle {
 
   function contentOpacity(mode) {
     if (chatHandoff && messengerHost.active)
-      return messengerHost.originContentOpacity > 0 ? (chatSourceOpacities[mode] || 0) : 0;
+      return chatSourceOpacities[mode] && messengerHost.originContentOpacity > 0 ? chatSourceOpacities[mode] : 0;
     // A hidden workspace row is not an outgoing OSD frame. Suppress it
     // before callLater starts the content transition as well as throughout
     // the OSD fade, including expiration while the chat is still open.
@@ -232,10 +200,10 @@ Rectangle {
         || targetMode === "dictation"
         || root.messengerHost.originContentOpacity <= 0))
       return 0;
-    const startOpacity = startOpacities[mode] === undefined
-      ? 0 : startOpacities[mode];
-    return mode === visualTargetMode ? Morph.incoming(startOpacity, transitionProgress)
-      : Morph.outgoing(startOpacity, transitionProgress);
+    const startOpacity = startOpacities[mode] ?? 0;
+    if (mode === visualTargetMode) return Morph.incoming(startOpacity, transitionProgress);
+    // Keep unrelated views unsubscribed from the animation clock.
+    return startOpacity > 0 ? Morph.outgoing(startOpacity, transitionProgress) : 0;
   }
 
   function modeMaximumWidth(mode) {
@@ -273,19 +241,11 @@ Rectangle {
     if (sourceMode === targetMode)
       return;
 
-    const capturedOpacities = {}, capturedWidths = {};
-    for (let index = 0; index < contentModes.length; index++) {
-      const mode = contentModes[index];
-      capturedOpacities[mode] = contentOpacity(mode);
-      capturedWidths[mode] = capturedOpacities[mode] > 0.001
-        ? contentViews[mode].width : naturalContentWidth(mode);
-    }
-
+    const captured = captureContent();
     contentTransition.stop();
-    visualSourceMode = sourceMode;
     visualTargetMode = targetMode;
-    startOpacities = capturedOpacities;
-    startLayoutWidths = capturedWidths;
+    startOpacities = captured.weights;
+    startLayoutWidths = captured.widths;
     transitionProgress = 0;
     contentTransition.restart();
   }
@@ -299,7 +259,7 @@ Rectangle {
   width: chatHandoff ? root.messengerHost.surfaceItem.width : animatedWidth
   height: chatHandoff ? root.messengerHost.surfaceItem.height : animatedHeight
   radius: Math.min(height / 2, Theme.barSize(18))
-  color: !drawBackground ? "transparent" : GlassState.enabled ? Qt.alpha(Theme.background, 0.12) : Theme.background
+  color: drawBackground ? Theme.background : "transparent"
   clip: true
   opacity: root.entered ? (chatHandoff ? root.messengerHost.originContentOpacity
     : Math.max(root.messengerHost.originContentOpacity, overlayReveal)) : 0
@@ -439,7 +399,6 @@ Rectangle {
   WifiSelector {
     id: wifiSelector
     controller: root.services.network
-    spinnerFrame: root.services.spinner.frame
     onCloseRequested: root.coordinator.close("wifi")
     x: (parent.width - width) / 2
     y: (parent.height - height) / 2
@@ -447,13 +406,13 @@ Rectangle {
     height: implicitHeight
     transform: MorphScale { surface: root; content: wifiSelector }
     opacity: root.contentOpacity("wifi")
+    visible: enabled || opacity > 0
     enabled: root.wifiSelectorKeyboardActive
   }
 
   BluetoothSelector {
     id: bluetoothSelector
     controller: root.services.bluetooth
-    spinnerFrame: root.services.spinner.frame
     onCloseRequested: root.coordinator.close("bluetooth")
     x: (parent.width - width) / 2
     y: (parent.height - height) / 2
@@ -461,6 +420,7 @@ Rectangle {
     height: implicitHeight
     transform: MorphScale { surface: root; content: bluetoothSelector }
     opacity: root.contentOpacity("bluetooth")
+    visible: enabled || opacity > 0
     enabled: root.bluetoothSelectorKeyboardActive
   }
 
@@ -475,6 +435,7 @@ Rectangle {
     height: root.searchLayoutHeight("launcher")
     transform: MorphScale { surface: root; content: appLauncher }
     opacity: root.contentOpacity("launcher")
+    visible: enabled || opacity > 0
     enabled: root.appLauncherKeyboardActive
   }
 
@@ -482,7 +443,6 @@ Rectangle {
     id: updateSelector
     updates: root.services.updates
     auth: root.services.auth
-    spinnerFrame: root.services.spinner.frame
     onCloseRequested: root.coordinator.close("updates")
     x: (parent.width - width) / 2
     y: (parent.height - height) / 2
@@ -490,12 +450,13 @@ Rectangle {
     height: implicitHeight
     transform: MorphScale { surface: root; content: updateSelector }
     opacity: root.contentOpacity("updates")
+    visible: enabled || opacity > 0
     enabled: root.updateSelectorKeyboardActive
   }
 
   SystemPanel {
     id: systemPanel
-    telemetry: root.services.system.telemetry
+    telemetry: root.systemPanelActive || visible ? root.services.system.telemetry : null
     onCloseRequested: root.coordinator.close("system")
     x: (parent.width - width) / 2
     y: (parent.height - height) / 2

@@ -17,6 +17,9 @@ for (const [surface, content, expected] of [[180, 300, 0.6], [300, 180, 5 / 3],
     [42, 42, 1], [98, 398, 0.5], [398, 98, 2], [0, 42, 0.5]])
   assert.equal(motion.axisScale(surface, content), expected);
 assert.ok(Number.isFinite(motion.axisScale(42, 0)), 'Zero-sized content must not produce an infinite transform');
+function contentScale(surface, content) {
+  return {x: motion.axisScale(surface.width, content.width), y: motion.axisScale(surface.height, content.height)};
+}
 const contentSize = {width: 100, height: 100};
 for (const [x, y, expectedX, expectedY] of [
   [1.08, 1, 1.08, 1], [0.95, 1, 0.95, 1],
@@ -25,7 +28,7 @@ for (const [x, y, expectedX, expectedY] of [
   [3, 3, 2, 2], [0.2, 0.2, 0.5, 0.5], [1, 1, 1, 1], [0, 1, 0.5, 1],
   [0.1, 4, 0.5, 2], [4, 0.1, 2, 0.5]
 ]) {
-  const scale = motion.contentScale({width: x * 100, height: y * 100}, contentSize);
+  const scale = contentScale({width: x * 100, height: y * 100}, contentSize);
   assert.ok(Math.abs(scale.x - expectedX) < 1e-12);
   assert.ok(Math.abs(scale.y - expectedY) < 1e-12);
 }
@@ -38,27 +41,27 @@ for (const source of [{width: 340, height: 42}, {width: 130, height: 42},
       const t = frame / 100;
       const surface = {width: source.width + (destination.width - source.width) * t,
         height: source.height + (destination.height - source.height) * t};
-      const scale = motion.contentScale(surface, destination);
+      const scale = contentScale(surface, destination);
       assert.ok(scale.x >= 0.5 && scale.x <= 2 && scale.y >= 0.5 && scale.y <= 2);
       assert.equal(scale.x, Math.max(0.5, Math.min(2, surface.width / destination.width)));
       assert.equal(scale.y, Math.max(0.5, Math.min(2, surface.height / destination.height)));
       const reversedSurface = {width: destination.width + (source.width - destination.width) * (1 - t),
         height: destination.height + (source.height - destination.height) * (1 - t)};
-      const reversed = motion.contentScale(reversedSurface, destination);
+      const reversed = contentScale(reversedSurface, destination);
       assert.ok(Math.abs(scale.x - reversed.x) < 1e-12 && Math.abs(scale.y - reversed.y) < 1e-12);
     }
   }
 }
 for (const threshold of [0.5, 2]) {
-  const before = motion.contentScale({width: (threshold - 1e-8) * 100, height: 100}, contentSize);
-  const after = motion.contentScale({width: (threshold + 1e-8) * 100, height: 100}, contentSize);
+  const before = contentScale({width: (threshold - 1e-8) * 100, height: 100}, contentSize);
+  const after = contentScale({width: (threshold + 1e-8) * 100, height: 100}, contentSize);
   assert.ok(Math.abs(before.x - after.x) < 3e-8 && Math.abs(before.y - after.y) < 3e-8);
 }
-const zeroSize = motion.contentScale({width: 42, height: 42}, {width: 0, height: 0});
+const zeroSize = contentScale({width: 42, height: 42}, {width: 0, height: 0});
 assert.ok(Number.isFinite(zeroSize.x) && Number.isFinite(zeroSize.y));
 console.log('PASS: 220ms motion, independent 50–200% axis limits, continuous and reversible zoom');
 const state = vm.createContext({
-  targetMode: 'workspaces', visualSourceMode: 'workspaces', visualTargetMode: 'workspaces',
+  targetMode: 'workspaces', visualTargetMode: 'workspaces',
   transitionProgress: 1, startOpacities: {workspaces: 1},
   messengerHost: {originContentOpacity: 0}, chatHandoff: false, Morph: motion
 });
@@ -76,7 +79,6 @@ for (const mode of ['volume', 'brightness', 'notification', 'dictation']) {
     state.messengerHost.originContentOpacity = chatOpacity;
     state.targetMode = mode;
     state.visualTargetMode = 'workspaces';
-    state.visualSourceMode = 'workspaces';
     state.startOpacities = {workspaces: 1};
     state.transitionProgress = 1;
     assert.equal(state.contentOpacity('workspaces'), 0, `${mode}: before transition callback`);
@@ -93,7 +95,6 @@ for (const mode of ['volume', 'brightness', 'notification', 'dictation']) {
   // container while the chat continues occupying the central capsule.
   state.messengerHost.originContentOpacity = 0;
   state.targetMode = 'workspaces';
-  state.visualSourceMode = mode;
   state.visualTargetMode = 'workspaces';
   state.startOpacities = {[mode]: 1, workspaces: 0};
   for (const frame of [0, 0.2, 0.5, 0.8, 1]) {
@@ -105,7 +106,7 @@ for (const mode of ['volume', 'brightness', 'notification', 'dictation']) {
 // Switching from one OSD to the other (even with a stale workspace weight)
 // must not make the third, unrelated mode participate in the crossfade.
 state.targetMode = 'brightness'; state.visualTargetMode = 'brightness';
-state.visualSourceMode = 'volume'; state.startOpacities = {volume: 0.7, workspaces: 0.3};
+state.startOpacities = {volume: 0.7, workspaces: 0.3};
 state.transitionProgress = 0.2;
 assert.equal(state.contentOpacity('workspaces'), 0);
 

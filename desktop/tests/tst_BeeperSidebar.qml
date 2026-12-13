@@ -143,6 +143,7 @@ ShellRoot {
         const outgoing = sidebar.list.itemAtIndex(1);
         sidebar.chats = [original[0]].concat(original.slice(2)); sidebar.list.forceLayout();
         verify(outgoing.retiring); verify(!outgoing.enabled);
+        compare(outgoing.row.title, original[1].title, "Keep the title and avatar while fading out");
         sidebar.chats = original; sidebar.currentChatID = "chat-1"; sidebar.revealChat(1);
         const restored = sidebar.list.itemAtIndex(1);
         verify(restored !== outgoing); verify(!outgoing.chosen); verify(restored.chosen);

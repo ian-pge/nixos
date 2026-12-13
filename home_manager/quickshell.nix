@@ -5,13 +5,6 @@
   localPackages,
   ...
 }: {
-  options.programs.quickshell.backgroundStyle = lib.mkOption {
-    type = lib.types.enum ["macchiato" "liquid-glass"];
-    description = ''
-      Background material for the desktop bar and its panels: opaque dark
-      Catppuccin Macchiato, or the Liquid Glass compositor effect.
-    '';
-  };
   options.programs.quickshell.phoneBatteryServiceUuid = lib.mkOption {
     type = lib.types.nullOr (lib.types.strMatching "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
     default = null;
@@ -76,8 +69,6 @@
 
     programs.quickshell = {
       enable = true;
-      # Choose "macchiato" for opaque dark backgrounds, or "liquid-glass".
-      backgroundStyle = "macchiato";
       phoneBatteryServiceUuid = "e167a6ba-8246-4729-8ae6-4f1ecde39e1c";
       earbudsBluetoothAddress = "44:10:30:25:8F:4F";
       package = localPackages.quickshellRuntime;

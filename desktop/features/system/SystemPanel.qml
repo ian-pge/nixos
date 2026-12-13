@@ -7,8 +7,8 @@ FocusScope {
   id: root
   required property var telemetry
   signal closeRequested()
-  readonly property var system: telemetry.systemFresh ? telemetry.system : null
-  readonly property var gpu: telemetry.gpuFresh ? telemetry.gpu : null
+  readonly property var system: telemetry?.systemFresh ? telemetry.system : null
+  readonly property var gpu: telemetry?.gpuFresh ? telemetry.gpu : null
   readonly property bool swapVisible: (system?.swapUsedBytes ?? 0) > 0
   implicitHeight: footer.y + footer.height + 12
 
@@ -92,7 +92,7 @@ FocusScope {
     Label {
       objectName: "cpuModel"
       y: 25; width: parent.width
-      text: root.telemetry.system?.cpuName || "Processeur"
+      text: root.telemetry?.system?.cpuName || "Processeur"
     }
     Label {
       objectName: "cpuDetails"
@@ -106,8 +106,8 @@ FocusScope {
       objectName: "cpuProcesses"
       y: 72; width: parent.width
       heading: "Top CPU · 100 % = 1 cœur"
-      rows: root.telemetry.processTopFresh ? root.telemetry.processTop.cpu : null
-      emptyText: root.system === null || root.telemetry.processTop?.error ? "Processus indisponibles" : "Mesure en cours…"
+      rows: root.telemetry?.processTopFresh ? root.telemetry.processTop.cpu : null
+      emptyText: root.system === null || root.telemetry?.processTop?.error ? "Processus indisponibles" : "Mesure en cours…"
     }
   }
   Divider { y: cpuSection.y + cpuSection.height + 12 }
@@ -139,8 +139,8 @@ FocusScope {
       y: root.swapVisible ? 82 : 58; width: parent.width
       heading: "Top RAM · mémoire résidente"
       metric: "memory"
-      rows: root.telemetry.processTopFresh ? root.telemetry.processTop.memory : null
-      emptyText: root.system === null || root.telemetry.processTop?.error ? "Processus indisponibles" : "Mesure en cours…"
+      rows: root.telemetry?.processTopFresh ? root.telemetry.processTop.memory : null
+      emptyText: root.system === null || root.telemetry?.processTop?.error ? "Processus indisponibles" : "Mesure en cours…"
     }
   }
   Divider { y: memorySection.y + memorySection.height + 12 }
@@ -159,7 +159,7 @@ FocusScope {
     Label {
       objectName: "gpuModel"
       y: 25; width: parent.width
-      text: root.telemetry.gpu?.name || "Carte graphique"
+      text: root.telemetry?.gpu?.name || "Carte graphique"
     }
     Label {
       objectName: "gpuDetails"
@@ -171,11 +171,11 @@ FocusScope {
       id: gpuProcesses
       objectName: "gpuProcesses"
       y: 72; width: parent.width
-      metric: root.telemetry.gpuTopFresh && root.telemetry.gpuTop.sort === "vram" ? "vram" : "gpu"
+      metric: root.telemetry?.gpuTopFresh && root.telemetry.gpuTop.sort === "vram" ? "vram" : "gpu"
       heading: metric === "vram" ? "Top VRAM · charge par processus indisponible" : "Top GPU · charge 3D/calcul · VRAM"
-      rows: root.telemetry.gpuTopFresh ? root.telemetry.gpuTop.rows : null
+      rows: root.telemetry?.gpuTopFresh ? root.telemetry.gpuTop.rows : null
       emptyText: root.gpu?.poweredOn === false ? "Carte en veille"
-        : root.gpu === null || root.telemetry.gpuTop?.error ? "Processus indisponibles" : "Mesure en cours…"
+        : root.gpu === null || root.telemetry?.gpuTop?.error ? "Processus indisponibles" : "Mesure en cours…"
     }
   }
   Label {

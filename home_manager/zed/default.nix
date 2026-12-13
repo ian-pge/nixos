@@ -1,6 +1,7 @@
 {
   config,
   pkgs,
+  localPackages,
   ...
 }: let
   markdownTheme = import ./markdown-theme.nix;
@@ -36,6 +37,22 @@ in {
 
     userSettings = import ./settings.nix;
     userKeymaps = import ./keymaps.nix;
-    userTasks = [];
+    userTasks = [
+      {
+        # Shows the place under the cursor in typster's preview, opening
+        # the preview first if needed (bound in keymaps.nix).
+        label = "typster : montre-moi ici";
+        command = "typster";
+        args = ["show" "$ZED_FILE" "$ZED_ROW" "$ZED_COLUMN"];
+        reveal = "never";
+        hide = "on_success";
+      }
+    ];
   };
+
+  # Live preview of Typst documents (tools/typster), which opens source
+  # positions with `zeditor`. It also provides the `tinymist` that Zed's
+  # Typst extension starts: a relay to the real one, through which the
+  # preview gets the text as it is typed.
+  home.packages = [localPackages.typster];
 }

@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"os"
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	beeper "github.com/beeper/desktop-api-go/v6"
+	"github.com/beeper/desktop-api-go/v6/option"
 )
 
 type attachment struct {
@@ -165,14 +168,10 @@ func (b *backend) stage(path, t string) (*attachment, error) {
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 500*1024*1024 {
 		return nil, fail("invalid_file", "Choose a regular file smaller than 500 MiB.")
 	}
-	header := make([]byte, 512)
-	n, _ := in.Read(header)
-	_, err = in.Seek(0, io.SeekStart)
-	if err != nil {
-		return nil, err
-	}
 	m := mime.TypeByExtension(filepath.Ext(path))
 	if m == "" {
+		var header [512]byte
+		n, _ := in.ReadAt(header[:], 0)
 		m = http.DetectContentType(header[:n])
 	}
 	if t == "" {
@@ -312,10 +311,11 @@ func (b *backend) clipboard(ctx context.Context) (*attachment, error) {
 	if err != nil {
 		return nil, fail("clipboard_empty", "No image is available on the clipboard.")
 	}
+	offered := strings.Split(string(types), "\n")
 	m := ""
 	ext := ""
 	for _, candidate := range []string{"image/png", "image/gif", "image/jpeg", "image/webp"} {
-		for _, line := range strings.Split(string(types), "\n") {
+		for _, line := range offered {
 			if line == candidate {
 				m = candidate
 				break
@@ -386,38 +386,60 @@ func (b *backend) upload(ctx context.Context, path string) (*beeper.AssetUploadR
 	if err != nil {
 		return nil, err
 	}
-	r, err := c.Assets.Upload(ctx, beeper.AssetUploadParams{File: f})
-	if err == nil && (r.UploadID == "" || r.Error != "") {
+	// The SDK's AssetUploadParams buffers the whole file. Build only the
+	// multipart framing and let the HTTP transport stream the file between it.
+	var framing bytes.Buffer
+	form := multipart.NewWriter(&framing)
+	if _, err := form.CreateFormFile("file", stat.Name()); err != nil {
+		return nil, err
+	}
+	start := framing.Len()
+	if err := form.Close(); err != nil {
+		return nil, err
+	}
+	body := io.MultiReader(bytes.NewReader(framing.Bytes()[:start]), io.LimitReader(f, stat.Size()), bytes.NewReader(framing.Bytes()[start:]))
+	r := new(beeper.AssetUploadResponse)
+	err = c.Post(ctx, "v1/assets/upload", body, r,
+		option.WithHeader("Content-Type", form.FormDataContentType()),
+		option.WithMiddleware(func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+			req.ContentLength = int64(framing.Len()) + stat.Size()
+			return next(req)
+		}))
+	if err != nil {
+		return nil, err
+	}
+	if r.UploadID == "" || r.Error != "" {
 		return nil, fail("upload_failed", "Beeper could not prepare the attachment.")
 	}
-	return r, err
+	return r, nil
 }
 
-// saveAttachment copies media shown in the photo viewer into the XDG
-// download directory. An existing file is never replaced: a numbered name is
-// chosen instead. Remote media goes through the public assets endpoint.
+// Remote media always goes through Beeper. The decoder, viewer and
+// notification server only receive paths validated by localPath.
+func (b *backend) localMediaPath(ctx context.Context, source string) (string, error) {
+	if strings.HasPrefix(source, "file:") || filepath.IsAbs(source) {
+		return localPath(source)
+	}
+	if b.demo {
+		return "", fail("demo", "Remote media is not available in the demo.")
+	}
+	var downloaded struct {
+		SrcURL string `json:"srcURL"`
+	}
+	if err := b.execute(ctx, "POST", "v1/assets/download", object{"url": source}, &downloaded); err != nil {
+		return "", err
+	}
+	if downloaded.SrcURL == "" {
+		return "", fail("invalid_file", "This media is not available locally.")
+	}
+	return localPath(downloaded.SrcURL)
+}
+
 func (b *backend) saveAttachment(ctx context.Context, p parameters) (any, error) {
-	source := p.URL
-	if source == "" {
+	if p.URL == "" {
 		return nil, fail("invalid_params", "Missing media URL.")
 	}
-	if !strings.HasPrefix(source, "file:") && !filepath.IsAbs(source) {
-		if b.demo {
-			return nil, fail("demo", "Remote media is not available in the demo.")
-		}
-		raw, err := b.raw(ctx, "POST", "v1/assets/download", object{"url": source})
-		if err != nil {
-			return nil, err
-		}
-		var downloaded struct {
-			SrcURL string `json:"srcURL"`
-		}
-		if json.Unmarshal(raw, &downloaded) != nil || downloaded.SrcURL == "" {
-			return nil, fail("invalid_file", "This media is not available locally.")
-		}
-		source = downloaded.SrcURL
-	}
-	path, err := localPath(source)
+	path, err := b.localMediaPath(ctx, p.URL)
 	if err != nil {
 		return nil, err
 	}
